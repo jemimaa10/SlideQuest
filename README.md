@@ -1,9 +1,10 @@
 # SlideQuest
 
-A Godot game that turns lecture slides into a short lab adventure. You walk a
-scientist through three lab rooms; every computer runs a mini game built from
-the slides, clearing a room opens the next door, and the last room holds the
-boss.
+A Godot game that turns lecture slides into a short adventure in a campus
+building. You start in the lobby and explore the rooms (library, computer lab,
+classroom, server room, lounge and more). Every computer runs a mini game built
+from the slides; once all of them are done, the Exam Hall opens for the boss.
+A round radar in the corner points to the computers, and M opens the full map.
 
 The slide pipeline (upload a deck, generate questions with an LLM, review them)
 is not built yet. For now the game reads a hand-written game pack,
@@ -16,7 +17,7 @@ is not built yet. For now the game reads a hand-written game pack,
 3. Press **F5**.
 
 Controls: WASD, arrow keys or click/tap to walk. **E**, Space or a click on a
-computer to use it.
+computer to use it, or on a person to talk. **M** or Tab opens the full map.
 
 ## Game modes
 
@@ -31,7 +32,7 @@ computer to use it.
 After each computer the result screen shows stars, the score, and a
 "see slide N" list for what was missed.
 
-Which computer runs which mode is set in `ROOM_MODES` in `scripts/main.gd`.
+Each computer runs the mode of the room it stands in (`mode` in the map file).
 
 ## Game pack format
 
@@ -51,12 +52,31 @@ Which computer runs which mode is set in `ROOM_MODES` in `scripts/main.gd`.
 `scripts/pack_builder.gd` turns a pack into the data each mode plays and
 decides when a mode has too little content.
 
+## Map format
+
+A building is one JSON file in `data/maps/` (see `cs_building.json`):
+
+- `rows`: the map as text, one character per 16x16 tile.
+  `#` wall, `.` floor, `@` player start, `C` computer, `B` boss terminal,
+  `L` locked Exam Hall door, `n` a person (filled from `npcs`).
+  Decorated walls: `W` window, `M` whiteboard, `T` TV, `K` clock, `O` poster, `E` glass entrance.
+  Props: `u` desk with PC, `k` desk, `t` table, `c` coffee table, `h`/`g`/`q` blue/green/red chair,
+  `S` bookshelf, `p` plant, `v` vending machine, `w` water dispenser, `r` reception counter,
+  `f` sofa, `x` server rack, `l` locker, `P` printer, `b` bin.
+- `rooms`: name, rectangle `[x, y, w, h]`, floor type, and the game `mode` its computer runs.
+  A floor cell outside every room is drawn as a doorway.
+- `npcs`: who stands on the `n` cells of each room, and what they say.
+
+A map for another major is another file with its own rooms and props.
+
 ## Project layout
 
 | Path | What it is |
 |---|---|
 | `scenes/main.tscn` | The only scene; everything else is built from code. |
-| `scripts/main.gd` | Map (written as text in `LAYOUT`), movement, computers, doors, title and end screens. |
+| `scripts/main.gd` | Loads the map, movement, computers, NPCs, Exam Hall door, HUD, title and end screens. |
+| `scripts/ui/` | The round radar, the full map view, and the circle mask shader. |
+| `data/maps/` | Building maps. |
 | `scripts/station_window.gd` | The window a computer opens: hosts a mode, then shows the result screen. |
 | `scripts/modes/` | One script per game mode, all extending `mode_base.gd`. |
 | `scripts/pack_builder.gd` | Game pack loading and per-mode data. |
@@ -66,20 +86,21 @@ decides when a mode has too little content.
 
 ## Placeholder art and sound
 
-`assets/tiles.png`, `assets/player.png`, `assets/ui/` and `assets/sfx/` are
-generated, not drawn. Rebuild them with:
+`assets/tiles.png` (+ `tiles.json` with the tile names), `assets/player.png`,
+`assets/npcs.png`, `assets/ui/` and `assets/sfx/` are generated, not drawn. Rebuild them with:
 
 ```
 python tools/make_placeholder_art.py
 python tools/make_placeholder_sfx.py
 ```
 
-To use real art, replace the files and keep the tile order of the `T` enum in
-`scripts/main.gd` (one row of 16x16 tiles) and the 3 walk frames of the player.
+To use real art, replace the files and keep the tile names in `tiles.json`
+(the game looks tiles up by name) and the 3 walk frames of the player.
 
 ## Checks
 
-Play the whole lab without a window (every computer, then the boss):
+Play the whole building without a window (checks every computer can be
+reached, plays each one, then the boss):
 
 ```
 <godot_console.exe> --headless --path . -s res://tools/selftest.gd
@@ -93,12 +114,14 @@ Save a screenshot of a given screen and quit:
 <godot_console.exe> --path . -- --shot=shot.png --shot-mode=term_match
 ```
 
-Other options: `--shot-title`, `--shot-mode=order_up|sort|boss`,
-`--shot-result`, `--shot-room2`, `--shot-end`.
+Other options: `--shot-title`, `--shot-cell=X,Y` (stand somewhere first),
+`--shot-mode=order_up|sort|mcq|boss`, `--shot-result`, `--shot-map`,
+`--shot-toast`, `--shot-end`.
 
 ## Not built yet
 
 - The slide pipeline and the review screen (backend in FastAPI or Laravel, still to decide).
 - Term Runner mode.
-- Map themes and variants per major.
-- Real art, music, and a web export.
+- More maps (one per major, with a few variants each).
+- Real art, music, and a web export (the export needs `*.json` added to the
+  non-resource files it includes).

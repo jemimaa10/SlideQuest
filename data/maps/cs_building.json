@@ -1,0 +1,166 @@
+{
+ "name": "Computer Science Building",
+ "rows": [
+  "###W#W####W#W######MM#####K######K#######O####",
+  "#p............p#p............p#xx.xx.xx.xx.xx#",
+  "#..............#.....kBk......#..............#",
+  "#.uuu....uuu...#..............#xx.xx.xx.xx.xx#",
+  "#.hhh....hhh...#.k.k.k..k.k.k.#..............#",
+  "#..............#.h.h.h..h.h.h.#..n......C....#",
+  "#.uuC....uuu...#..............#..............#",
+  "#.hhh....hhh...#.k.k.k..k.k.k.#l.l.l........P#",
+  "#b............b#.h.h.h..h.h.h.#..............#",
+  "###O##..###W######O###LL###O######MMM#..##K###",
+  "#SSSSS..SSSSSSS#p............p#p............p#",
+  "#..............#..............#.....kCk......#",
+  "#..ttt....S..S.#..gg......gg..#..............#",
+  "#..hhh....S..S.#..............#..kk.kk.kk.kk.#",
+  "#................................hh.hh.hh.hh.#",
+  "#..ttt................pp.....................#",
+  "#..hhh....C....#..............#..kk.kk.kk.kk.#",
+  "#..............#..gg......gg..#..hh.hh.hh.hh.#",
+  "#p...n.........#..............#..............#",
+  "#..............#..............#..............#",
+  "#SSS......w..pp#p............p#b...........pp#",
+  "####T####W########K##....##T######M#####W#####",
+  "#vw..........pp#p............p#SS..l.l.l....P#",
+  "#..............#..n...........#..............#",
+  "#.ff...c....ff.#.rrrr....w.qqq#.kk....kk.....#",
+  "#..............#..............#.hh....hh.....#",
+  "#..qtq...qtq.................................#",
+  "#.....................................ff..c..#",
+  "#..qtq...qtq...#p..........qqq#..............#",
+  "#..............#...........c..#.kk....kk.....#",
+  "#.n............#v.............#.hh....hh.....#",
+  "#..............#......@.......#..............#",
+  "#p.b........v.p#p............p#p....w......vp#",
+  "#################W###EEEE###W#################"
+ ],
+ "rooms": [
+  {
+   "name": "Computer Lab",
+   "rect": [
+    1,
+    1,
+    14,
+    8
+   ],
+   "floor": "lab",
+   "mode": "mcq"
+  },
+  {
+   "name": "Exam Hall",
+   "rect": [
+    16,
+    1,
+    14,
+    8
+   ],
+   "floor": "exam",
+   "mode": "boss"
+  },
+  {
+   "name": "Server Room",
+   "rect": [
+    31,
+    1,
+    14,
+    8
+   ],
+   "floor": "server",
+   "mode": "sort"
+  },
+  {
+   "name": "Library",
+   "rect": [
+    1,
+    10,
+    14,
+    11
+   ],
+   "floor": "library",
+   "mode": "term_match"
+  },
+  {
+   "name": "Atrium",
+   "rect": [
+    16,
+    10,
+    14,
+    11
+   ],
+   "floor": "atrium",
+   "mode": null
+  },
+  {
+   "name": "Classroom",
+   "rect": [
+    31,
+    10,
+    14,
+    11
+   ],
+   "floor": "classroom",
+   "mode": "order_up"
+  },
+  {
+   "name": "Lounge",
+   "rect": [
+    1,
+    22,
+    14,
+    11
+   ],
+   "floor": "lounge",
+   "mode": null
+  },
+  {
+   "name": "Lobby",
+   "rect": [
+    16,
+    22,
+    14,
+    11
+   ],
+   "floor": "lobby",
+   "mode": null
+  },
+  {
+   "name": "Study Room",
+   "rect": [
+    31,
+    22,
+    14,
+    11
+   ],
+   "floor": "study",
+   "mode": null
+  }
+ ],
+ "npcs": [
+  {
+   "room": "Lobby",
+   "sprite": 0,
+   "name": "Receptionist",
+   "line": "Welcome! Clear the four computers on your radar, then the Exam Hall opens. Press M for the full map."
+  },
+  {
+   "room": "Library",
+   "sprite": 1,
+   "name": "Librarian",
+   "line": "Quiet please... the computer over there matches terms with their meanings."
+  },
+  {
+   "room": "Lounge",
+   "sprite": 2,
+   "name": "Student",
+   "line": "I always review the slides it tells me to. The boss is way easier after."
+  },
+  {
+   "room": "Server Room",
+   "sprite": 3,
+   "name": "IT Staff",
+   "line": "Careful with the cables. That terminal sorts things into the right bins."
+  }
+ ]
+}

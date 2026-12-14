@@ -1,35 +1,61 @@
 extends Node2D
-## SlideQuest lab map. Three rooms in a row; each computer runs one game mode
-## built from the game pack, and clearing every computer in a room opens the
-## door to the next one. The last room holds the boss terminal.
+## SlideQuest: walk around a campus building, use the computers (each one runs
+## a game mode built from the lecture slides), then beat the boss in the Exam Hall.
 ##
-## The map is plain text (LAYOUT) so it can be changed without the TileMap
-## editor. Swap assets/tiles.png for a real tileset later (same tile order).
+## The building comes from data/maps/*.json: text rows for walls and props,
+## room rectangles for floors and names, and NPCs. Tiles are looked up by name
+## in assets/tiles.json, so the art can change without touching this file.
 
 const TILE := 16
-const ROOM_W := 16 # columns per room, the shared wall counted once
 const STEP_TIME := 0.11
 const NO_CELL := Vector2i(-1, -1)
 const PACK_PATH := "res://data/sample_pack.json"
+const MAP_PATH := "res://data/maps/cs_building.json"
+const TILES_INFO_PATH := "res://assets/tiles.json"
+## Empty tiles around the minimap image, so the radar can look past the map edge.
+const MINIMAP_PAD := 24
 
 const PackBuilder := preload("res://scripts/pack_builder.gd")
 const StationWindow := preload("res://scripts/station_window.gd")
 const Sfx := preload("res://scripts/sfx.gd")
+const Radar := preload("res://scripts/ui/radar.gd")
+const MapView := preload("res://scripts/ui/map_view.gd")
 const TILES_TEXTURE := preload("res://assets/tiles.png")
 const PLAYER_TEXTURE := preload("res://assets/player.png")
+const NPC_TEXTURE := preload("res://assets/npcs.png")
 const STAR := preload("res://assets/ui/star.png")
 const STAR_EMPTY := preload("res://assets/ui/star_empty.png")
+
 const COLOR_ACCENT := Color("#5fa8d3")
 const COLOR_DIM := Color("#9aa7b4")
+const COLOR_GOLD := Color("#f2c14e")
 const BACKGROUND := Color("#14161a")
+const BLIP_TODO := Color("#f2c14e")
+const BLIP_DONE := Color("#6cc070")
+const BLIP_BOSS := Color("#e5534b")
+const BLIP_LOCKED := Color("#8a93a0")
 
-## Column of each tile in assets/tiles.png (one row of 16x16 tiles).
-enum T { FLOOR, FLOOR_ALT, WALL, WALL_TOP, DESK, PC, PC_DONE, DOOR_CLOSED, DOOR_OPEN, BOSS, SHELF, PLANT }
-
-## Game mode of each computer, per room, in reading order (top to bottom,
-## then left to right). A mode the pack has too little content for falls back
-## to multiple choice. The boss terminal always runs the boss fight.
-const ROOM_MODES := {0: ["term_match"], 1: ["order_up", "sort"]}
+## Map characters for props, drawn over the floor. They all block walking.
+const PROPS := {
+	"u": "desk_pc", "k": "desk", "t": "table", "c": "coffee",
+	"h": "chair_blue", "g": "chair_green", "q": "chair_red",
+	"S": "shelf", "p": "plant", "v": "vending", "w": "water", "r": "counter",
+	"f": "sofa", "x": "rack", "l": "locker", "P": "printer", "b": "bin",
+	"C": "pc", "B": "boss",
+}
+## Map characters for decorated wall faces.
+const WALL_DECOR := {
+	"W": "wall_window", "M": "wall_board", "T": "wall_tv", "K": "wall_clock",
+	"O": "wall_poster", "E": "entrance", "L": "boss_door",
+}
+## Minimap colour per floor type (close to the floor art).
+const FLOOR_COLORS := {
+	"lobby": Color("#e6e9ec"), "atrium": Color("#cfd8dc"), "library": Color("#b98a5e"),
+	"lab": Color("#bcc8d4"), "server": Color("#6b7583"), "classroom": Color("#d1b48c"),
+	"lounge": Color("#c9b8a0"), "study": Color("#c4d3c4"), "exam": Color("#d9d4cc"),
+}
+const MINIMAP_WALL := Color("#3d4552")
+const MINIMAP_DOOR := Color("#d4d8dc")
 const MODE_NAMES := {
 	"mcq": "Quick Quiz",
 	"term_match": "Term Match",
@@ -37,45 +63,38 @@ const MODE_NAMES := {
 	"sort": "Sort It Out",
 	"boss": "Boss Fight",
 }
-
-## Legend: # wall, . floor, D desk, C computer, B boss terminal,
-## | locked door, S shelf, p plant, P player start.
-const LAYOUT := [
-	"#################################################",
-	"#SS...p.....SS.p#S.SS.....p..SS.#SS..SS...SS..SS#",
-	"#...............#...............#...............#",
-	"#.DDD......DDD..#..DDCD...DDDD..#...p.......p...#",
-	"#.DCD......DDD..#...............#...............#",
-	"#...............|...............|...............#",
-	"#...............#......DCD......#......DBD......#",
-	"#.......P.......#...............#...............#",
-	"#p.DDD.....DDD..#.DDD.......DDD.#..p.........p..#",
-	"#...............#p.............p#...............#",
-	"#################################################",
-]
-const SOLID := ["#", "D", "C", "B", "|", "S", "p"]
 const DIRS: Array[Vector2i] = [Vector2i.LEFT, Vector2i.RIGHT, Vector2i.UP, Vector2i.DOWN]
 
-var map_layer: TileMapLayer
-var astar := AStarGrid2D.new()
+var map := {}
+var rows: Array = []
+## [{"name": String, "rect": Rect2i, "floor": String, "mode": String}]
+var rooms: Array = []
 var grid_size := Vector2i.ZERO
-var room_count := 1
-var current_room := 0
+var tile_index := {}
+var ground: TileMapLayer
+var props: TileMapLayer
+var astar := AStarGrid2D.new()
 
 var player: Sprite2D
 var player_cell := Vector2i.ZERO
+var facing := Vector2.DOWN
 var camera: Camera2D
 var path: Array[Vector2i] = []
 var moving := false
 var step_count := 0
-var pending_station := NO_CELL
+var pending_target := NO_CELL
 var active_station := NO_CELL
 var started := false
+var current_room := ""
 
-## cell -> {"room": int, "mode": String, "boss": bool, "done": bool}
+## cell -> {"room": String, "mode": String, "boss": bool, "done": bool}
 var stations := {}
-## room index -> cell of the door that leads out of it
-var doors := {}
+## cell -> {"name": String, "line": String}
+var npcs := {}
+var boss_doors: Array[Vector2i] = []
+var boss_open := false
+## station cell -> bouncing "!" label
+var markers := {}
 
 var pack := {}
 var total_correct := 0
@@ -83,11 +102,15 @@ var total_questions := 0
 
 var window: CanvasLayer
 var sfx: Node
+var radar: Control
+var map_layer: CanvasLayer
+var map_view: Control
+var minimap_image: Image
+var minimap_texture: ImageTexture
 var room_label: Label
-var marker: Label
-var marker_tween: Tween
-var shade_left: ColorRect
-var shade_right: ColorRect
+var progress_label: Label
+var toast: Label
+var toast_tween: Tween
 var title_layer: CanvasLayer
 var end_layer: CanvasLayer
 
@@ -95,68 +118,45 @@ var end_layer: CanvasLayer
 func _ready() -> void:
 	RenderingServer.set_default_clear_color(BACKGROUND)
 	pack = PackBuilder.load_pack(PACK_PATH)
+	_load_tiles()
+	_load_map(MAP_PATH)
 	sfx = Sfx.new()
 	add_child(sfx)
-	_build_map()
+	_build_world()
 	_spawn_player()
-	_setup_camera()
-	_build_shade()
+	_build_minimap()
 	_build_hud()
 	window = StationWindow.new()
 	window.sfx = sfx
 	add_child(window)
 	window.finished.connect(_on_station_finished)
-	_update_marker()
+	_update_room()
+	_update_progress()
 	_build_title_screen()
 	_maybe_capture()
 
 
-# ---------------------------------------------------------------- map
+# ---------------------------------------------------------------- loading
 
-@warning_ignore("integer_division")
-func _build_map() -> void:
-	grid_size = Vector2i(LAYOUT[0].length(), LAYOUT.size())
-	room_count = (grid_size.x - 1) / ROOM_W
-
-	map_layer = TileMapLayer.new()
-	map_layer.tile_set = _make_tile_set()
-	add_child(map_layer)
-
-	astar.region = Rect2i(Vector2i.ZERO, grid_size)
-	astar.cell_size = Vector2(TILE, TILE)
-	astar.diagonal_mode = AStarGrid2D.DIAGONAL_MODE_NEVER
-	astar.update()
-
-	for y in grid_size.y:
-		for x in grid_size.x:
-			var cell := Vector2i(x, y)
-			var ch := _char_at(cell)
-			_set_tile(cell, _tile_for(ch, cell))
-			if ch in SOLID:
-				astar.set_point_solid(cell, true)
-			match ch:
-				"P":
-					player_cell = cell
-				"C", "B":
-					stations[cell] = {"room": x / ROOM_W, "mode": "boss" if ch == "B" else "mcq", "boss": ch == "B", "done": false}
-				"|":
-					doors[x / ROOM_W - 1] = cell
-	_assign_modes()
+func _load_tiles() -> void:
+	var info = JSON.parse_string(FileAccess.get_file_as_string(TILES_INFO_PATH))
+	var names: Array = info.get("names", [])
+	for i in names.size():
+		tile_index[names[i]] = i
 
 
-## Give each computer its mode from ROOM_MODES, in reading order per room.
-func _assign_modes() -> void:
-	for room in ROOM_MODES:
-		var modes: Array = ROOM_MODES[room]
-		var cells := _stations_in_room(room).filter(func(c): return not stations[c].boss)
-		for i in mini(cells.size(), modes.size()):
-			stations[cells[i]].mode = modes[i]
-
-
-func _stations_in_room(room: int) -> Array:
-	var cells := stations.keys().filter(func(c): return stations[c].room == room)
-	cells.sort_custom(func(a, b): return a.y < b.y or (a.y == b.y and a.x < b.x))
-	return cells
+func _load_map(file_path: String) -> void:
+	map = JSON.parse_string(FileAccess.get_file_as_string(file_path))
+	rows = map.get("rows", [])
+	grid_size = Vector2i(rows[0].length(), rows.size())
+	for room in map.get("rooms", []):
+		var r: Array = room.rect
+		rooms.append({
+			"name": str(room.name),
+			"rect": Rect2i(int(r[0]), int(r[1]), int(r[2]), int(r[3])),
+			"floor": str(room.floor),
+			"mode": str(room.mode) if room.get("mode") != null else "",
+		})
 
 
 func _make_tile_set() -> TileSet:
@@ -166,39 +166,112 @@ func _make_tile_set() -> TileSet:
 	atlas.texture = TILES_TEXTURE
 	atlas.texture_region_size = Vector2i(TILE, TILE)
 	tile_set.add_source(atlas, 0)
-	for i in T.size():
+	for i in tile_index.size():
 		atlas.create_tile(Vector2i(i, 0))
 	return tile_set
 
 
+# ---------------------------------------------------------------- world
+
+func _build_world() -> void:
+	var tile_set := _make_tile_set()
+	ground = TileMapLayer.new()
+	ground.tile_set = tile_set
+	add_child(ground)
+	props = TileMapLayer.new()
+	props.tile_set = tile_set
+	add_child(props)
+
+	astar.region = Rect2i(Vector2i.ZERO, grid_size)
+	astar.cell_size = Vector2(TILE, TILE)
+	astar.diagonal_mode = AStarGrid2D.DIAGONAL_MODE_NEVER
+	astar.update()
+
+	var npc_defs := {}
+	for npc in map.get("npcs", []):
+		if not npc_defs.has(npc.room):
+			npc_defs[npc.room] = []
+		npc_defs[npc.room].append(npc)
+
+	for y in grid_size.y:
+		for x in grid_size.x:
+			var cell := Vector2i(x, y)
+			var ch := _char_at(cell)
+			if ch == " ":
+				astar.set_point_solid(cell, true)
+				continue
+			if ch == "#":
+				_set_tile(ground, cell, _wall_tile(cell))
+				astar.set_point_solid(cell, true)
+				continue
+			if WALL_DECOR.has(ch):
+				_set_tile(ground, cell, WALL_DECOR[ch])
+				astar.set_point_solid(cell, true)
+				if ch == "L":
+					boss_doors.append(cell)
+				continue
+			var room := _room_at(cell)
+			_set_tile(ground, cell, _floor_tile(room, cell))
+			if PROPS.has(ch):
+				_set_tile(props, cell, PROPS[ch])
+				astar.set_point_solid(cell, true)
+			match ch:
+				"@":
+					player_cell = cell
+				"C", "B":
+					var mode: String = room.get("mode", "")
+					stations[cell] = {
+						"room": room.get("name", ""),
+						"mode": "boss" if ch == "B" else (mode if mode != "" else "mcq"),
+						"boss": ch == "B",
+						"done": false,
+					}
+					_add_marker(cell)
+					markers[cell].visible = ch != "B" # the boss marker shows once the door opens
+				"n":
+					astar.set_point_solid(cell, true)
+					var defs: Array = npc_defs.get(room.get("name", ""), [])
+					if not defs.is_empty():
+						_spawn_npc(cell, defs.pop_front())
+
+
 func _char_at(cell: Vector2i) -> String:
-	return LAYOUT[cell.y][cell.x]
+	var row: String = rows[cell.y]
+	return row[cell.x] if cell.x < row.length() else " "
 
 
-func _tile_for(ch: String, cell: Vector2i) -> int:
-	match ch:
-		"#":
-			var below := cell + Vector2i.DOWN
-			if below.y < grid_size.y and _char_at(below) != "#":
-				return T.WALL
-			return T.WALL_TOP
-		"D":
-			return T.DESK
-		"C":
-			return T.PC
-		"B":
-			return T.BOSS
-		"|":
-			return T.DOOR_CLOSED
-		"S":
-			return T.SHELF
-		"p":
-			return T.PLANT
-	return T.FLOOR_ALT if (cell.x + cell.y) % 2 == 0 else T.FLOOR
+func _is_wall_char(ch: String) -> bool:
+	return ch == "#" or WALL_DECOR.has(ch)
 
 
-func _set_tile(cell: Vector2i, tile: int) -> void:
-	map_layer.set_cell(cell, 0, Vector2i(tile, 0))
+func _wall_tile(cell: Vector2i) -> String:
+	var below := cell + Vector2i.DOWN
+	if below.y < grid_size.y and not _is_wall_char(_char_at(below)) and _char_at(below) != " ":
+		return "wall_face"
+	return "wall_top"
+
+
+func _floor_tile(room: Dictionary, cell: Vector2i) -> String:
+	if room.is_empty():
+		return "floor_door"
+	var name := "floor_%s" % room.floor
+	if (cell.x + cell.y) % 2 == 0 and tile_index.has(name + "_alt"):
+		name += "_alt"
+	return name
+
+
+func _room_at(cell: Vector2i) -> Dictionary:
+	for room in rooms:
+		if room.rect.has_point(cell):
+			return room
+	return {}
+
+
+func _set_tile(layer: TileMapLayer, cell: Vector2i, tile_name: String) -> void:
+	if not tile_index.has(tile_name):
+		push_warning("Missing tile: " + tile_name)
+		return
+	layer.set_cell(cell, 0, Vector2i(tile_index[tile_name], 0))
 
 
 func _walkable(cell: Vector2i) -> bool:
@@ -209,17 +282,41 @@ func _cell_center(cell: Vector2i) -> Vector2:
 	return Vector2(cell) * TILE + Vector2(TILE, TILE) / 2.0
 
 
-@warning_ignore("integer_division")
-func _room_of(cell: Vector2i) -> int:
-	return clampi((cell.x - 1) / ROOM_W, 0, room_count - 1)
+func _spawn_npc(cell: Vector2i, def: Dictionary) -> void:
+	var sprite := Sprite2D.new()
+	sprite.texture = NPC_TEXTURE
+	sprite.hframes = maxi(NPC_TEXTURE.get_width() / TILE, 1)
+	sprite.frame = int(def.get("sprite", 0)) % sprite.hframes
+	sprite.position = _cell_center(cell)
+	sprite.z_index = 2
+	add_child(sprite)
+	var bob := create_tween().set_loops()
+	bob.tween_property(sprite, "offset:y", -1.0, 0.6).set_delay(randf() * 0.6)
+	bob.tween_property(sprite, "offset:y", 0.0, 0.6)
+	npcs[cell] = {"name": str(def.get("name", "")), "line": str(def.get("line", ""))}
 
 
-func _room_center(room: int) -> Vector2:
-	var center_col := room * ROOM_W + ROOM_W / 2.0
-	return Vector2(center_col * TILE + TILE / 2.0, grid_size.y * TILE / 2.0)
+## Bouncing "!" over a computer that still needs doing.
+func _add_marker(cell: Vector2i) -> void:
+	var marker := Label.new()
+	marker.text = "!"
+	marker.z_index = 3
+	marker.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	marker.custom_minimum_size = Vector2(16, 16)
+	marker.add_theme_font_size_override("font_size", 14)
+	marker.add_theme_color_override("font_color", COLOR_GOLD)
+	marker.add_theme_color_override("font_outline_color", Color("#1d2228"))
+	marker.add_theme_constant_override("outline_size", 4)
+	var base := _cell_center(cell) + Vector2(-8, -30)
+	marker.position = base
+	add_child(marker)
+	var bob := create_tween().set_loops()
+	bob.tween_property(marker, "position:y", base.y - 3, 0.4)
+	bob.tween_property(marker, "position:y", base.y, 0.4)
+	markers[cell] = marker
 
 
-# ---------------------------------------------------------------- player and camera
+# ---------------------------------------------------------------- player
 
 func _spawn_player() -> void:
 	player = Sprite2D.new()
@@ -228,25 +325,34 @@ func _spawn_player() -> void:
 	player.z_index = 2
 	player.position = _cell_center(player_cell)
 	add_child(player)
-
-
-func _setup_camera() -> void:
 	camera = Camera2D.new()
 	camera.zoom = Vector2(2, 2)
-	add_child(camera)
-	current_room = _room_of(player_cell)
-	camera.position = _room_center(current_room)
+	camera.position_smoothing_enabled = true
+	camera.position_smoothing_speed = 8.0
+	camera.limit_left = 0
+	camera.limit_top = 0
+	camera.limit_right = grid_size.x * TILE
+	camera.limit_bottom = grid_size.y * TILE
+	player.add_child(camera)
 	camera.make_current()
 
 
+## Player position in tiles (cell + 0.5 at the centre of a cell), for the radar.
+func player_tile() -> Vector2:
+	return player.position / TILE
+
+
 func _process(_delta: float) -> void:
-	if not started or moving or window.visible or end_layer:
+	if radar:
+		radar.refresh()
+	if not started or moving or window.visible or end_layer or map_layer.visible:
 		return
 	var dir := _input_dir()
 	if dir != Vector2i.ZERO:
 		# keyboard takes over from a click path
 		path.clear()
-		pending_station = NO_CELL
+		pending_target = NO_CELL
+		facing = Vector2(dir)
 		var next := player_cell + dir
 		if _walkable(next):
 			_step_to(next)
@@ -256,11 +362,11 @@ func _process(_delta: float) -> void:
 	if not path.is_empty():
 		_step_to(path.pop_front())
 		return
-	if pending_station != NO_CELL:
-		var station := pending_station
-		pending_station = NO_CELL
-		if _is_adjacent(player_cell, station):
-			_open_station(station)
+	if pending_target != NO_CELL:
+		var target := pending_target
+		pending_target = NO_CELL
+		if _is_adjacent(player_cell, target):
+			_interact(target)
 
 
 func _input_dir() -> Vector2i:
@@ -277,6 +383,7 @@ func _input_dir() -> Vector2i:
 
 func _step_to(cell: Vector2i) -> void:
 	var dir := cell - player_cell
+	facing = Vector2(dir)
 	if dir.x != 0:
 		player.flip_h = dir.x < 0
 	player_cell = cell
@@ -292,40 +399,52 @@ func _on_step_done() -> void:
 	moving = false
 	if path.is_empty() and _input_dir() == Vector2i.ZERO:
 		player.frame = 0
-	var room := _room_of(player_cell)
-	if room != current_room:
-		_go_to_room(room)
+	_update_room()
 
 
-func _go_to_room(room: int) -> void:
-	current_room = room
-	_update_shade()
-	var tween := create_tween().set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
-	tween.tween_property(camera, "position", _room_center(room), 0.35)
-	_update_room_label()
+func _update_room() -> void:
+	var room := _room_at(player_cell)
+	if room.is_empty() or room.name == current_room:
+		return
+	current_room = room.name
+	room_label.text = current_room
 
 
 func _unhandled_input(event: InputEvent) -> void:
-	if not started or window.visible or end_layer:
+	if event is InputEventKey and event.pressed and not event.echo:
+		if event.physical_keycode in [KEY_M, KEY_TAB]:
+			if map_layer.visible or (started and not window.visible and not end_layer):
+				_toggle_map()
+				get_viewport().set_input_as_handled()
+				return
+		if event.physical_keycode == KEY_ESCAPE and map_layer.visible:
+			_toggle_map()
+			get_viewport().set_input_as_handled()
+			return
+	if not started or window.visible or end_layer or map_layer.visible:
 		return
 	if event is InputEventKey and event.pressed and not event.echo:
 		if event.physical_keycode in [KEY_E, KEY_SPACE, KEY_ENTER]:
-			var station := _adjacent_station(player_cell)
-			if station != NO_CELL:
-				_open_station(station)
+			var target := _adjacent_interactable(player_cell)
+			if target != NO_CELL:
+				_interact(target)
 	elif event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
 		# taps arrive here too (Godot turns touches into mouse clicks by default)
 		_on_click(get_global_mouse_position())
 
 
-## Click or tap: walk to the floor cell, or walk to the computer and use it.
+func _is_interactable(cell: Vector2i) -> bool:
+	return stations.has(cell) or npcs.has(cell)
+
+
+## Click or tap: walk to a floor cell, or walk next to a computer or person and use it.
 func _on_click(world_pos: Vector2) -> void:
-	var cell := map_layer.local_to_map(map_layer.to_local(world_pos))
+	var cell := ground.local_to_map(ground.to_local(world_pos))
 	if not astar.region.has_point(cell):
 		return
-	if stations.has(cell):
+	if _is_interactable(cell):
 		if _is_adjacent(player_cell, cell):
-			_open_station(cell)
+			_interact(cell)
 			return
 		var best: Array[Vector2i] = []
 		for d in DIRS:
@@ -339,25 +458,33 @@ func _on_click(world_pos: Vector2) -> void:
 			return
 		best.remove_at(0)
 		path = best
-		pending_station = cell
+		pending_target = cell
 	elif _walkable(cell):
 		var route := astar.get_id_path(player_cell, cell)
 		if route.is_empty():
 			return
 		route.remove_at(0)
 		path = route
-		pending_station = NO_CELL
+		pending_target = NO_CELL
 
 
 func _is_adjacent(a: Vector2i, b: Vector2i) -> bool:
 	return absi(a.x - b.x) + absi(a.y - b.y) == 1
 
 
-func _adjacent_station(cell: Vector2i) -> Vector2i:
+func _adjacent_interactable(cell: Vector2i) -> Vector2i:
 	for d in DIRS:
-		if stations.has(cell + d):
+		if _is_interactable(cell + d):
 			return cell + d
 	return NO_CELL
+
+
+func _interact(cell: Vector2i) -> void:
+	if stations.has(cell):
+		_open_station(cell)
+	elif npcs.has(cell):
+		var npc: Dictionary = npcs[cell]
+		show_toast("%s: %s" % [npc.name, npc.line], 6.0)
 
 
 # ---------------------------------------------------------------- stations
@@ -370,7 +497,7 @@ func _open_station(cell: Vector2i) -> void:
 	if data.is_empty():
 		mode = "mcq"
 		data = PackBuilder.mode_data(pack, mode)
-	var title := "Lab %d  -  %s" % [station.room + 1, MODE_NAMES[mode]]
+	var title := "%s  -  %s" % [station.room, MODE_NAMES[mode]]
 	if station.boss:
 		title = "BOSS  -  %s" % pack.get("deck", "Final exam")
 	window.open(title, mode, data)
@@ -382,94 +509,171 @@ func _on_station_finished(correct: int, total: int) -> void:
 		station.done = true
 		total_correct += correct
 		total_questions += total
+		markers[active_station].visible = false
 		if not station.boss:
-			_set_tile(active_station, T.PC_DONE)
-		if _room_done(station.room) and doors.has(station.room):
-			var door: Vector2i = doors[station.room]
-			_set_tile(door, T.DOOR_OPEN)
-			astar.set_point_solid(door, false)
-			sfx.play("door")
-	_update_marker()
+			_set_tile(props, active_station, "pc_done")
+			var left := computers_left()
+			if left == 0:
+				_open_boss_door()
+			else:
+				show_toast("%d computer%s left. Your radar shows where." % [left, "" if left == 1 else "s"], 3.5)
+	_update_progress()
 	if station.boss:
 		_show_end_screen()
 
 
-func _room_done(room: int) -> bool:
-	for cell in _stations_in_room(room):
-		if not stations[cell].done:
-			return false
-	return true
-
-
-func _all_done() -> bool:
+func computers_left() -> int:
+	var left := 0
 	for cell in stations:
-		if not stations[cell].done:
-			return false
-	return true
+		if not stations[cell].boss and not stations[cell].done:
+			left += 1
+	return left
 
 
-## The next computer to use: lowest room first, then reading order.
-func _next_station() -> Vector2i:
-	for room in room_count:
-		for cell in _stations_in_room(room):
-			if not stations[cell].done:
-				return cell
-	return NO_CELL
+func _computers_total() -> int:
+	return stations.keys().filter(func(c): return not stations[c].boss).size()
 
 
-# ---------------------------------------------------------------- shade, HUD, screens
+func _open_boss_door() -> void:
+	boss_open = true
+	for cell in boss_doors:
+		_set_tile(ground, cell, "boss_door_open")
+		astar.set_point_solid(cell, false)
+		minimap_image.set_pixelv(cell + Vector2i(MINIMAP_PAD, MINIMAP_PAD), MINIMAP_DOOR)
+	minimap_texture.update(minimap_image)
+	for cell in stations:
+		if stations[cell].boss:
+			markers[cell].visible = true
+	sfx.play("door")
+	show_toast("All computers done! The Exam Hall is open. Go beat the boss.", 5.0)
 
-## Hide the rooms the player is not in, so the camera never shows a peek of them.
-func _build_shade() -> void:
-	shade_left = ColorRect.new()
-	shade_right = ColorRect.new()
-	for shade in [shade_left, shade_right]:
-		shade.color = BACKGROUND
-		shade.z_index = 1
-		shade.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		add_child(shade)
-	_update_shade()
+
+## Dots for the radar and the map: computers to do, done, and the boss.
+func blips() -> Array:
+	var list := []
+	for cell in stations:
+		var station: Dictionary = stations[cell]
+		var color := BLIP_DONE if station.done else BLIP_TODO
+		if station.boss:
+			color = BLIP_DONE if station.done else (BLIP_BOSS if boss_open else BLIP_LOCKED)
+		list.append({"tile": Vector2(cell) + Vector2(0.5, 0.5), "color": color, "big": not station.done})
+	return list
 
 
-func _update_shade() -> void:
-	var room_left := current_room * ROOM_W * TILE
-	var room_right := (current_room * ROOM_W + ROOM_W + 1) * TILE
-	var height := grid_size.y * TILE + 400
-	shade_left.position = Vector2(room_left - 2000, -200)
-	shade_left.size = Vector2(2000, height)
-	shade_right.position = Vector2(room_right, -200)
-	shade_right.size = Vector2(2000, height)
+# ---------------------------------------------------------------- minimap
 
+func _build_minimap() -> void:
+	var size := grid_size + Vector2i(MINIMAP_PAD, MINIMAP_PAD) * 2
+	minimap_image = Image.create(size.x, size.y, false, Image.FORMAT_RGBA8)
+	minimap_image.fill(Radar.BACKGROUND)
+	for y in grid_size.y:
+		for x in grid_size.x:
+			var cell := Vector2i(x, y)
+			minimap_image.set_pixelv(cell + Vector2i(MINIMAP_PAD, MINIMAP_PAD), _minimap_color(cell))
+	minimap_texture = ImageTexture.create_from_image(minimap_image)
+
+
+func _minimap_color(cell: Vector2i) -> Color:
+	var ch := _char_at(cell)
+	if ch == " ":
+		return Radar.BACKGROUND
+	if ch == "L":
+		return BLIP_BOSS.darkened(0.3)
+	if _is_wall_char(ch):
+		return MINIMAP_WALL
+	var room := _room_at(cell)
+	var color: Color = FLOOR_COLORS.get(room.get("floor", ""), MINIMAP_DOOR)
+	if PROPS.has(ch) or ch == "n":
+		color = color.darkened(0.22)
+	return color
+
+
+func _toggle_map() -> void:
+	map_layer.visible = not map_layer.visible
+	if map_layer.visible:
+		path.clear()
+		pending_target = NO_CELL
+		map_view.open()
+
+
+# ---------------------------------------------------------------- HUD and screens
 
 func _build_hud() -> void:
 	var hud := CanvasLayer.new()
+	hud.layer = 5
 	add_child(hud)
 
 	room_label = _hud_label(14)
 	room_label.position = Vector2(10, 6)
 	hud.add_child(room_label)
+	progress_label = _hud_label(11)
+	progress_label.position = Vector2(10, 25)
+	progress_label.add_theme_color_override("font_color", COLOR_GOLD)
+	hud.add_child(progress_label)
 
-	var hint := _hud_label(11)
-	hint.text = "Move: WASD / arrows / click    Use computer: E or click it"
+	var hint := _hud_label(10)
+	hint.text = "WASD / click: move    E: use or talk    M: map"
+	hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	hint.anchor_left = 1.0
+	hint.anchor_right = 1.0
 	hint.anchor_top = 1.0
 	hint.anchor_bottom = 1.0
-	hint.offset_left = 10
-	hint.offset_top = -22
-	hint.offset_bottom = -6
+	hint.offset_left = -330
+	hint.offset_right = -10
+	hint.offset_top = -20
+	hint.offset_bottom = -4
 	hud.add_child(hint)
 
-	# bouncing "!" over the next computer to use
-	marker = Label.new()
-	marker.text = "!"
-	marker.z_index = 3
-	marker.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	marker.custom_minimum_size = Vector2(16, 16)
-	marker.add_theme_font_size_override("font_size", 14)
-	marker.add_theme_color_override("font_color", Color("#e3b341"))
-	marker.add_theme_color_override("font_outline_color", Color("#1d2228"))
-	marker.add_theme_constant_override("outline_size", 4)
-	add_child(marker)
-	_update_room_label()
+	radar = Radar.new()
+	radar.main = self
+	radar.anchor_top = 1.0
+	radar.anchor_bottom = 1.0
+	radar.offset_left = 10
+	radar.offset_right = 106
+	radar.offset_top = -106
+	radar.offset_bottom = -10
+	hud.add_child(radar)
+
+	var map_button := Button.new()
+	map_button.text = "Map (M)"
+	map_button.add_theme_font_size_override("font_size", 10)
+	map_button.anchor_top = 1.0
+	map_button.anchor_bottom = 1.0
+	map_button.offset_left = 30
+	map_button.offset_right = 86
+	map_button.offset_top = -128
+	map_button.offset_bottom = -110
+	map_button.focus_mode = Control.FOCUS_NONE
+	map_button.pressed.connect(func():
+		if started and not window.visible and not end_layer:
+			_toggle_map())
+	hud.add_child(map_button)
+
+	toast = _hud_label(12)
+	toast.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	toast.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	var style := StyleBoxFlat.new()
+	style.bg_color = Color(0.08, 0.09, 0.11, 0.88)
+	style.border_color = COLOR_ACCENT
+	style.set_border_width_all(1)
+	style.set_corner_radius_all(4)
+	style.set_content_margin_all(8)
+	toast.add_theme_stylebox_override("normal", style)
+	toast.anchor_left = 0.5
+	toast.anchor_right = 0.5
+	toast.offset_left = -200
+	toast.offset_right = 200
+	toast.offset_top = 44
+	toast.modulate.a = 0.0
+	hud.add_child(toast)
+
+	map_layer = CanvasLayer.new()
+	map_layer.layer = 15
+	map_layer.visible = false
+	add_child(map_layer)
+	map_view = MapView.new()
+	map_view.main = self
+	map_layer.add_child(map_view)
 
 
 func _hud_label(size: int) -> Label:
@@ -480,33 +684,27 @@ func _hud_label(size: int) -> Label:
 	return label
 
 
-func _update_room_label() -> void:
-	if _all_done():
-		room_label.text = "Lab cleared!"
-	elif current_room == room_count - 1:
-		room_label.text = "Lab %d / %d  -  Boss room" % [current_room + 1, room_count]
+func show_toast(text: String, seconds := 3.0) -> void:
+	if toast_tween:
+		toast_tween.kill()
+	toast.text = text
+	toast_tween = create_tween()
+	toast_tween.tween_property(toast, "modulate:a", 1.0, 0.15)
+	toast_tween.tween_interval(seconds)
+	toast_tween.tween_property(toast, "modulate:a", 0.0, 0.4)
+
+
+func _update_progress() -> void:
+	var left := computers_left()
+	if stations.values().any(func(s): return s.boss and s.done):
+		progress_label.text = "Exam passed!"
+	elif left == 0:
+		progress_label.text = "Exam Hall open: beat the boss!"
 	else:
-		var left := _stations_in_room(current_room).filter(func(c): return not stations[c].done).size()
-		var suffix := "" if left == 0 else "  -  %d computer%s left" % [left, "" if left == 1 else "s"]
-		room_label.text = "Lab %d / %d%s" % [current_room + 1, room_count, suffix]
+		progress_label.text = "Computers %d / %d" % [_computers_total() - left, _computers_total()]
 
 
-func _update_marker() -> void:
-	if marker_tween:
-		marker_tween.kill()
-	var target := _next_station()
-	marker.visible = target != NO_CELL
-	_update_room_label()
-	if target == NO_CELL:
-		return
-	var base := _cell_center(target) + Vector2(-8, -28)
-	marker.position = base
-	marker_tween = create_tween().set_loops()
-	marker_tween.tween_property(marker, "position:y", base.y - 3, 0.4)
-	marker_tween.tween_property(marker, "position:y", base.y, 0.4)
-
-
-## Full-screen overlay with a centered column; returns [layer, column].
+## Full-screen overlay with a centred column; returns [layer, column].
 func _overlay(layer_index: int) -> Array:
 	var layer := CanvasLayer.new()
 	layer.layer = layer_index
@@ -519,7 +717,7 @@ func _overlay(layer_index: int) -> Array:
 	center.set_anchors_preset(Control.PRESET_FULL_RECT)
 	layer.add_child(center)
 	var column := VBoxContainer.new()
-	column.custom_minimum_size.x = 420
+	column.custom_minimum_size.x = 440
 	column.add_theme_constant_override("separation", 10)
 	center.add_child(column)
 	return [layer, column]
@@ -540,7 +738,9 @@ func _build_title_screen() -> void:
 	var column: VBoxContainer = parts[1]
 	column.add_child(_screen_label("SlideQuest", 40, COLOR_ACCENT))
 	column.add_child(_screen_label("Today's slides: %s" % pack.get("deck", ""), 14, Color.WHITE))
-	column.add_child(_screen_label("Use every computer in the lab to open the next door, then beat the boss.", 12, COLOR_DIM))
+	column.add_child(_screen_label(
+		"Find the %d computers in the %s (your radar shows them). Clear them all and the Exam Hall opens for the boss."
+		% [_computers_total(), map.get("name", "building")], 12, COLOR_DIM))
 	var start := Button.new()
 	start.text = "Start"
 	start.custom_minimum_size = Vector2(160, 34)
@@ -555,13 +755,14 @@ func _start_game() -> void:
 		title_layer.queue_free()
 		title_layer = null
 	started = true
+	show_toast("Talk to the receptionist, or check your radar for the yellow dots.", 4.0)
 
 
 func _show_end_screen() -> void:
 	var parts := _overlay(20)
 	end_layer = parts[0]
 	var column: VBoxContainer = parts[1]
-	column.add_child(_screen_label("Lab cleared!", 32, COLOR_ACCENT))
+	column.add_child(_screen_label("Exam passed!", 32, COLOR_ACCENT))
 	var stars := HBoxContainer.new()
 	stars.alignment = BoxContainer.ALIGNMENT_CENTER
 	var earned := PackBuilder.stars_for(total_correct, total_questions)
@@ -573,7 +774,7 @@ func _show_end_screen() -> void:
 		star.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 		stars.add_child(star)
 	column.add_child(stars)
-	column.add_child(_screen_label("%d of %d right across the whole lab" % [total_correct, total_questions], 15, Color.WHITE))
+	column.add_child(_screen_label("%d of %d right across the whole building" % [total_correct, total_questions], 15, Color.WHITE))
 	column.add_child(_screen_label(str(pack.get("deck", "")), 12, COLOR_DIM))
 	var again := Button.new()
 	again.text = "Play again"
@@ -587,11 +788,13 @@ func _show_end_screen() -> void:
 
 # ---------------------------------------------------------------- dev helper
 
-## Screenshot helper. Run with `-- --shot=<file.png>` plus one of:
-##   --shot-title           the title screen
-##   --shot-mode=<mode>     open the first computer with that mode (term_match, order_up, sort, boss)
+## Screenshot helper. Run with `-- --shot=<file.png>` plus any of:
+##   --shot-title           stay on the title screen
+##   --shot-cell=X,Y        move the player to that cell first
+##   --shot-mode=<mode>     open the first computer with that mode (term_match, order_up, sort, mcq, boss)
 ##   --shot-result          play Term Match with one mistake and show its result screen
-##   --shot-room2           finish lab 1 and walk into lab 2
+##   --shot-map             open the full map
+##   --shot-toast           show the receptionist's line
 ##   --shot-end             the end screen
 func _maybe_capture() -> void:
 	var args := OS.get_cmdline_user_args()
@@ -602,6 +805,12 @@ func _maybe_capture() -> void:
 			out = arg.trim_prefix("--shot=")
 		elif arg.begins_with("--shot-mode="):
 			mode = arg.trim_prefix("--shot-mode=")
+		elif arg.begins_with("--shot-cell="):
+			var xy := arg.trim_prefix("--shot-cell=").split(",")
+			player_cell = Vector2i(int(xy[0]), int(xy[1]))
+			player.position = _cell_center(player_cell)
+			camera.reset_smoothing()
+			_update_room()
 	if out == "":
 		return
 	if not "--shot-title" in args:
@@ -620,12 +829,14 @@ func _maybe_capture() -> void:
 				window.mode_node.debug_solve(false)
 				break
 		await get_tree().create_timer(1.0).timeout
-	if "--shot-room2" in args:
-		for cell in _stations_in_room(0):
-			active_station = cell
-			_on_station_finished(3, 4)
-		_on_click(_cell_center(doors[0] + Vector2i(2, 0)))
-		await get_tree().create_timer(4.0).timeout
+	if "--shot-toast" in args:
+		for cell in npcs:
+			_interact(cell)
+			break
+		await get_tree().create_timer(0.4).timeout
+	if "--shot-map" in args:
+		_toggle_map()
+		await get_tree().create_timer(0.3).timeout
 	if "--shot-end" in args:
 		total_correct = 17
 		total_questions = 20

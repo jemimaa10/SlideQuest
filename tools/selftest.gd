@@ -1,5 +1,5 @@
 extends SceneTree
-## Plays the whole lab without a window: every computer in order, then the boss.
+## Plays the whole building without a window: every computer, then the boss.
 ## The first computer is played with a mistake on purpose.
 ##
 ## Run from the project folder:
@@ -20,12 +20,22 @@ func _run() -> void:
 	await process_frame
 	main._start_game()
 
-	var cells: Array = []
-	for room in main.room_count:
-		cells.append_array(main._stations_in_room(room))
+	# every computer must be reachable from the start (the boss once its door is open)
+	for cell in main.stations:
+		if not main.stations[cell].boss and not _reachable(main, cell):
+			_fail("computer at %s cannot be reached" % cell)
+
+	var cells: Array = main.stations.keys().filter(func(c): return not main.stations[c].boss)
+	cells.append_array(main.stations.keys().filter(func(c): return main.stations[c].boss))
 
 	for i in cells.size():
 		var cell: Vector2i = cells[i]
+		var station: Dictionary = main.stations[cell]
+		if station.boss:
+			if not main.boss_open:
+				_fail("Exam Hall still locked after every computer was done")
+			elif not _reachable(main, cell):
+				_fail("boss terminal cannot be reached with the door open")
 		main._open_station(cell)
 		var window = main.window
 		var mode_name: String = window.current_mode
@@ -39,22 +49,28 @@ func _run() -> void:
 		if not window.showing_result:
 			_fail("%s at %s never showed its result screen" % [mode_name, cell])
 			break
-		print("lab %d  %-10s  %d of %d right" % [main.stations[cell].room + 1, mode_name, window._correct, window._total])
+		print("%-12s %-10s  %d of %d right" % [station.room, mode_name, window._correct, window._total])
 		if window._total <= 0:
 			_fail("%s had nothing to play" % mode_name)
 		window._on_continue()
 		await process_frame
-		if not main.stations[cell].done:
+		if not station.done:
 			_fail("%s at %s was not marked done" % [mode_name, cell])
 
-	for room in main.doors:
-		if main.astar.is_point_solid(main.doors[room]):
-			_fail("door out of lab %d is still locked" % (room + 1))
 	if main.end_layer == null:
 		_fail("end screen did not show")
-	print("whole lab: %d of %d right" % [main.total_correct, main.total_questions])
+	print("NPCs: %d, computers: %d" % [main.npcs.size(), cells.size() - 1])
+	print("whole building: %d of %d right" % [main.total_correct, main.total_questions])
 	print("SELFTEST PASS" if failures == 0 else "SELFTEST FAIL (%d)" % failures)
 	quit(failures)
+
+
+func _reachable(main: Node, station: Vector2i) -> bool:
+	for d in main.DIRS:
+		var next: Vector2i = station + d
+		if main._walkable(next) and (next == main.player_cell or not main.astar.get_id_path(main.player_cell, next).is_empty()):
+			return true
+	return false
 
 
 func _fail(message: String) -> void:
