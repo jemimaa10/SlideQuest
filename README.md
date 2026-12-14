@@ -6,15 +6,20 @@ classroom, server room, lounge and more). Every computer runs a mini game built
 from the slides; once all of them are done, the Exam Hall opens for the boss.
 A round radar in the corner points to the computers, and M opens the full map.
 
-The slide pipeline (upload a deck, generate questions with an LLM, review them)
-is not built yet. For now the game reads a hand-written game pack,
-`data/sample_pack.json`, in the same format the pipeline will produce.
+Decks come from the backend in `backend/` (Laravel): upload a .pptx, Gemini
+turns the slides into game items, you review and publish, and the game's title
+screen lists the published decks. Without the backend running, the game plays
+the hand-written sample pack, `data/sample_pack.json`, which has the same format.
 
 ## Run it
 
 1. Install Godot 4.8 (standard build, not .NET).
 2. Open this folder in the Godot Project Manager (**Import**, pick `project.godot`).
 3. Press **F5**.
+
+To play your own decks, run the backend (see `backend/README.md`) and pick the
+deck on the title screen. The backend address is in `data/config.json`
+(`api_url`, default `http://127.0.0.1:8000`).
 
 Controls: WASD, arrow keys or click/tap to walk. **E**, Space or a click on a
 computer to use it, or on a person to talk. **M** or Tab opens the full map.
@@ -77,6 +82,8 @@ A map for another major is another file with its own rooms and props.
 | `scripts/main.gd` | Loads the map, movement, computers, NPCs, Exam Hall door, HUD, title and end screens. |
 | `scripts/ui/` | The round radar, the full map view, and the circle mask shader. |
 | `data/maps/` | Building maps. |
+| `data/config.json` | Where the backend runs. |
+| `backend/` | The Laravel app: slides to game packs, review screen, API. Hidden from Godot by `.gdignore`. |
 | `scripts/station_window.gd` | The window a computer opens: hosts a mode, then shows the result screen. |
 | `scripts/modes/` | One script per game mode, all extending `mode_base.gd`. |
 | `scripts/pack_builder.gd` | Game pack loading and per-mode data. |
@@ -120,8 +127,8 @@ Other options: `--shot-title`, `--shot-cell=X,Y` (stand somewhere first),
 
 ## Not built yet
 
-- The slide pipeline and the review screen (backend in FastAPI or Laravel, still to decide).
 - Term Runner mode.
 - More maps (one per major, with a few variants each).
 - Real art, music, and a web export (the export needs `*.json` added to the
-  non-resource files it includes).
+  non-resource files it includes, and the backend's address in `data/config.json`).
+- PDF decks and picture-only slides in the backend.

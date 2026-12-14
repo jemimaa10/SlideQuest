@@ -10,6 +10,11 @@ const TILE := 16
 const STEP_TIME := 0.11
 const NO_CELL := Vector2i(-1, -1)
 const PACK_PATH := "res://data/sample_pack.json"
+## Where the SlideQuest backend runs (backend/). Override in data/config.json
+## ("api_url") or on the command line with `-- --api=http://host:port`.
+const DEFAULT_API_URL := "http://127.0.0.1:8000"
+const CONFIG_PATH := "res://data/config.json"
+const HTTP_TIMEOUT := 5.0
 const MAP_PATH := "res://data/maps/cs_building.json"
 const TILES_INFO_PATH := "res://assets/tiles.json"
 ## Empty tiles around the minimap image, so the radar can look past the map edge.
@@ -97,6 +102,8 @@ var boss_open := false
 var markers := {}
 
 var pack := {}
+var sample_pack := {}
+var api_url := DEFAULT_API_URL
 var total_correct := 0
 var total_questions := 0
 
@@ -117,7 +124,9 @@ var end_layer: CanvasLayer
 
 func _ready() -> void:
 	RenderingServer.set_default_clear_color(BACKGROUND)
-	pack = PackBuilder.load_pack(PACK_PATH)
+	sample_pack = PackBuilder.load_pack(PACK_PATH)
+	pack = sample_pack
+	api_url = _load_api_url()
 	_load_tiles()
 	_load_map(MAP_PATH)
 	sfx = Sfx.new()
@@ -737,17 +746,67 @@ func _build_title_screen() -> void:
 	title_layer = parts[0]
 	var column: VBoxContainer = parts[1]
 	column.add_child(_screen_label("SlideQuest", 40, COLOR_ACCENT))
-	column.add_child(_screen_label("Today's slides: %s" % pack.get("deck", ""), 14, Color.WHITE))
 	column.add_child(_screen_label(
 		"Find the %d computers in the %s (your radar shows them). Clear them all and the Exam Hall opens for the boss."
 		% [_computers_total(), map.get("name", "building")], 12, COLOR_DIM))
+
+	var row := HBoxContainer.new()
+	row.alignment = BoxContainer.ALIGNMENT_CENTER
+	row.add_theme_constant_override("separation", 8)
+	var picker_label := _screen_label("Slides:", 13, Color.WHITE)
+	picker_label.autowrap_mode = TextServer.AUTOWRAP_OFF
+	row.add_child(picker_label)
+	var picker := OptionButton.new()
+	picker.custom_minimum_size = Vector2(320, 30)
+	picker.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	picker.clip_text = true
+	picker.fit_to_longest_item = false
+	picker.add_theme_font_size_override("font_size", 12)
+	picker.add_item("Sample: %s" % sample_pack.get("deck", ""), 0)
+	row.add_child(picker)
+	column.add_child(row)
+	var server_label := _screen_label("Looking for the SlideQuest server...", 11, COLOR_DIM)
+	column.add_child(server_label)
+
 	var start := Button.new()
 	start.text = "Start"
 	start.custom_minimum_size = Vector2(160, 34)
 	start.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-	start.pressed.connect(_start_game)
+	start.pressed.connect(_on_start_pressed.bind(picker, start, server_label))
 	column.add_child(start)
 	start.grab_focus.call_deferred()
+	_load_deck_list(picker, server_label)
+
+
+## Fill the slides picker with the decks published on the backend.
+func _load_deck_list(picker: OptionButton, server_label: Label) -> void:
+	var decks = await _get_json(api_url + "/api/packs")
+	if not is_instance_valid(picker):
+		return
+	if not decks is Array:
+		server_label.text = "Server offline (%s), so the sample slides are used. Start backend/ to play your own decks." % api_url
+		return
+	for deck in decks:
+		picker.add_item("%s  (%d items)" % [deck.get("deck", "?"), int(deck.get("items", 0))], int(deck.get("id", 0)))
+	if decks.is_empty():
+		server_label.text = "Server connected, but no deck is published yet. Publish one on %s." % api_url
+	else:
+		picker.select(1) # newest published deck
+		server_label.text = "Server connected: %d published deck%s." % [decks.size(), "" if decks.size() == 1 else "s"]
+
+
+func _on_start_pressed(picker: OptionButton, start: Button, server_label: Label) -> void:
+	var id := picker.get_selected_id()
+	if id > 0:
+		start.disabled = true
+		server_label.text = "Loading the slides..."
+		var data = await _get_json("%s/api/packs/%d" % [api_url, id])
+		if data is Dictionary and not data.get("items", []).is_empty():
+			pack = data
+		else:
+			pack = sample_pack
+			show_toast("Could not load that deck, so the sample slides are used.", 4.0)
+	_start_game()
 
 
 func _start_game() -> void:
@@ -755,7 +814,35 @@ func _start_game() -> void:
 		title_layer.queue_free()
 		title_layer = null
 	started = true
-	show_toast("Talk to the receptionist, or check your radar for the yellow dots.", 4.0)
+	show_toast("Today's slides: %s. Talk to the receptionist, or follow the yellow dots on your radar." % pack.get("deck", ""), 5.0)
+
+
+## GET a URL and parse the JSON body; null on any failure (server off, timeout, bad JSON).
+func _get_json(url: String) -> Variant:
+	var http := HTTPRequest.new()
+	http.timeout = HTTP_TIMEOUT
+	add_child(http)
+	if http.request(url) != OK:
+		http.queue_free()
+		return null
+	var response: Array = await http.request_completed
+	http.queue_free()
+	var result: int = response[0]
+	var code: int = response[1]
+	if result != HTTPRequest.RESULT_SUCCESS or code != 200:
+		return null
+	return JSON.parse_string((response[3] as PackedByteArray).get_string_from_utf8())
+
+
+func _load_api_url() -> String:
+	for arg in OS.get_cmdline_user_args():
+		if arg.begins_with("--api="):
+			return arg.trim_prefix("--api=").trim_suffix("/")
+	if FileAccess.file_exists(CONFIG_PATH):
+		var config = JSON.parse_string(FileAccess.get_file_as_string(CONFIG_PATH))
+		if config is Dictionary and str(config.get("api_url", "")) != "":
+			return str(config.api_url).trim_suffix("/")
+	return DEFAULT_API_URL
 
 
 func _show_end_screen() -> void:
