@@ -1,0 +1,17 @@
+{
+  "deck": "Data Structures, Session 5: Stack and Queue",
+  "language": "en",
+  "items": [
+    {"type": "definition", "term": "Stack", "definition": "A collection where the last item added is the first removed (LIFO)", "slide": 4},
+    {"type": "definition", "term": "Queue", "definition": "A collection where the first item added is the first removed (FIFO)", "slide": 5},
+    {"type": "definition", "term": "Push", "definition": "Adds an item to the top of a stack", "slide": 6},
+    {"type": "definition", "term": "Pop", "definition": "Removes the item on the top of a stack", "slide": 6},
+    {"type": "definition", "term": "Enqueue", "definition": "Adds an item to the rear of a queue", "slide": 8},
+    {"type": "definition", "term": "Dequeue", "definition": "Removes the item at the front of a queue", "slide": 8},
+    {"type": "sequence", "title": "Enqueue in a circular queue", "steps": ["Check if full", "Move rear forward", "Insert item"], "slide": 9},
+    {"type": "category", "groups": {"Stack": ["push", "pop"], "Queue": ["enqueue", "dequeue"]}, "slide": 11},
+    {"type": "mcq", "question": "Which structure is used for undo?", "answer": "Stack", "distractors": ["Queue", "Linked list", "Hash table"], "slide": 14},
+    {"type": "mcq", "question": "Which structure fits a printer waiting list?", "answer": "Queue", "distractors": ["Stack", "Tree", "Graph"], "slide": 15},
+    {"type": "mcq", "question": "What happens when you pop from an empty stack?", "answer": "Stack underflow", "distractors": ["Stack overflow", "Queue overflow", "Nothing happens"], "slide": 16}
+  ]
+}
