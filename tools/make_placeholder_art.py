@@ -1,8 +1,9 @@
 """Generate placeholder pixel art for the lab map.
 
 Writes assets/tiles.png (one row of 16x16 tiles, order must match the T enum in
-scripts/main.gd) and assets/player.png (16x16 scientist). Replace these files
-with a real tileset later; keep the tile order or update the enum.
+scripts/main.gd), assets/player.png (3 walk frames of a 16x16 scientist) and the
+12x12 star and heart icons in assets/ui/. Replace these with real art later;
+keep the tile order and frame count, or update the code.
 
 Run from the project folder:  python tools/make_placeholder_art.py
 """
@@ -171,32 +172,92 @@ PLAYER = [
     ".....pp..pp.....",
     ".....kk..kk.....",
 ]
+# walk frame 1: legs spread
+PLAYER_STRIDE = PLAYER[:13] + [
+    ".....pp..pp.....",
+    "....pp....pp....",
+    "...kk......kk...",
+]
+# walk frame 2: legs together, body one pixel up (a small bob)
+PLAYER_BOB = PLAYER[1:] + ["................"]
 PLAYER_COLORS = {
     "h": "#3a2a22", "s": "#f1c7a5", "g": "#2b2b2b", "w": "#f2f2f2",
     "v": "#cfd6dc", "b": "#5fa8d3", "p": "#3c4652", "k": "#222222",
 }
 
+STAR = [
+    ".....##.....",
+    ".....##.....",
+    "....####....",
+    "############",
+    ".##########.",
+    "..########..",
+    "...######...",
+    "...######...",
+    "..###..###..",
+    "..##....##..",
+    ".##......##.",
+    "............",
+]
+HEART = [
+    "............",
+    ".###....###.",
+    "#####..#####",
+    "############",
+    "############",
+    "############",
+    ".##########.",
+    "..########..",
+    "...######...",
+    "....####....",
+    ".....##.....",
+    "............",
+]
+
+
+def outline(img, color="#1d2228"):
+    """Draw a dark outline around the opaque pixels so sprites read on any floor."""
+    w, h = img.size
+    solid = {(x, y) for y in range(h) for x in range(w) if img.getpixel((x, y))[3]}
+    for y in range(h):
+        for x in range(w):
+            if (x, y) in solid:
+                continue
+            if any((x + dx, y + dy) in solid for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1))):
+                img.putpixel((x, y), rgb(color))
+
+
+def draw(rows, colors, size):
+    img = Image.new("RGBA", (size, size), (0, 0, 0, 0))
+    for y, row in enumerate(rows):
+        assert len(row) == size, f"row {y} is {len(row)} wide"
+        for x, ch in enumerate(row):
+            if ch in colors:
+                img.putpixel((x, y), rgb(colors[ch]))
+    outline(img)
+    return img
+
 
 def build_player():
-    img = Image.new("RGBA", (T, T), (0, 0, 0, 0))
-    for y, row in enumerate(PLAYER):
-        assert len(row) == T, f"player row {y} is {len(row)} wide"
-        for x, ch in enumerate(row):
-            if ch in PLAYER_COLORS:
-                img.putpixel((x, y), rgb(PLAYER_COLORS[ch]))
-    # dark outline so the white coat reads on the light floor
-    outline = rgb("#1d2228")
-    solid = {(x, y) for y in range(T) for x in range(T) if img.getpixel((x, y))[3]}
-    for x, y in [(x, y) for y in range(T) for x in range(T)]:
-        if (x, y) in solid:
-            continue
-        if any((x + dx, y + dy) in solid for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1))):
-            img.putpixel((x, y), outline)
-    img.save(OUT / "player.png")
+    """assets/player.png: 3 frames side by side (idle, stride, bob)."""
+    sheet = Image.new("RGBA", (T * 3, T), (0, 0, 0, 0))
+    for i, rows in enumerate((PLAYER, PLAYER_STRIDE, PLAYER_BOB)):
+        sheet.paste(draw(rows, PLAYER_COLORS, T), (i * T, 0))
+    sheet.save(OUT / "player.png")
+
+
+def build_icons():
+    ui = OUT / "ui"
+    ui.mkdir(exist_ok=True)
+    draw(STAR, {"#": "#e3b341"}, 12).save(ui / "star.png")
+    draw(STAR, {"#": "#4a5563"}, 12).save(ui / "star_empty.png")
+    draw(HEART, {"#": "#d9534f"}, 12).save(ui / "heart.png")
+    draw(HEART, {"#": "#4a5563"}, 12).save(ui / "heart_empty.png")
 
 
 if __name__ == "__main__":
     OUT.mkdir(exist_ok=True)
     build_tiles()
     build_player()
-    print("wrote", OUT / "tiles.png", "and", OUT / "player.png")
+    build_icons()
+    print("wrote tiles, player sheet and ui icons to", OUT)

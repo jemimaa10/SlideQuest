@@ -6,12 +6,18 @@
     {"type": "definition", "term": "Queue", "definition": "A collection where the first item added is the first removed (FIFO)", "slide": 5},
     {"type": "definition", "term": "Push", "definition": "Adds an item to the top of a stack", "slide": 6},
     {"type": "definition", "term": "Pop", "definition": "Removes the item on the top of a stack", "slide": 6},
+    {"type": "definition", "term": "Peek", "definition": "Reads the top item of a stack without removing it", "slide": 7},
     {"type": "definition", "term": "Enqueue", "definition": "Adds an item to the rear of a queue", "slide": 8},
     {"type": "definition", "term": "Dequeue", "definition": "Removes the item at the front of a queue", "slide": 8},
-    {"type": "sequence", "title": "Enqueue in a circular queue", "steps": ["Check if full", "Move rear forward", "Insert item"], "slide": 9},
-    {"type": "category", "groups": {"Stack": ["push", "pop"], "Queue": ["enqueue", "dequeue"]}, "slide": 11},
+    {"type": "definition", "term": "Circular queue", "definition": "A queue whose rear wraps around to the start of the array", "slide": 9},
+    {"type": "sequence", "title": "Enqueue in a circular queue", "steps": ["Check if the queue is full", "Move rear forward, wrapping around", "Insert the item at rear"], "slide": 9},
+    {"type": "sequence", "title": "Push onto an array stack", "steps": ["Check if the stack is full", "Increase top by one", "Store the item at top"], "slide": 6},
+    {"type": "sequence", "title": "Dequeue from a queue", "steps": ["Check if the queue is empty", "Read the item at front", "Move front forward", "Return the item"], "slide": 8},
+    {"type": "category", "groups": {"Stack": ["push", "pop", "peek", "undo history"], "Queue": ["enqueue", "dequeue", "printer jobs", "customer line"]}, "slide": 11},
+    {"type": "category", "groups": {"Stack": ["browser back button", "function calls"], "Queue": ["task scheduling", "keyboard buffer"]}, "slide": 12},
     {"type": "mcq", "question": "Which structure is used for undo?", "answer": "Stack", "distractors": ["Queue", "Linked list", "Hash table"], "slide": 14},
     {"type": "mcq", "question": "Which structure fits a printer waiting list?", "answer": "Queue", "distractors": ["Stack", "Tree", "Graph"], "slide": 15},
-    {"type": "mcq", "question": "What happens when you pop from an empty stack?", "answer": "Stack underflow", "distractors": ["Stack overflow", "Queue overflow", "Nothing happens"], "slide": 16}
+    {"type": "mcq", "question": "What happens when you pop from an empty stack?", "answer": "Stack underflow", "distractors": ["Stack overflow", "Queue overflow", "Nothing happens"], "slide": 16},
+    {"type": "mcq", "question": "In a queue, where are new items added?", "answer": "At the rear", "distractors": ["At the front", "In the middle", "At the top"], "slide": 8}
   ]
 }
