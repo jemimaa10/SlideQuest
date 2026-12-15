@@ -403,6 +403,37 @@ NPCS = [
      "line": "Put the steps in the right order on my computer, and you'll be ready for the exam."},
 ]
 
+# students walking round: each starts in its room and wanders there and to the rooms next door
+WALKERS = [
+    {"level": 0, "room": "Atrium", "name": "Andi"},
+    {"level": 0, "room": "Atrium", "name": "Sari"},
+    {"level": 0, "room": "Lobby", "name": "Budi"},
+    {"level": 0, "room": "Library", "name": "Dewi"},
+    {"level": 0, "room": "Cafe", "name": "Rizky"},
+    {"level": 0, "room": "Lounge", "name": "Putri"},
+    {"level": 1, "room": "Gallery", "name": "Kevin"},
+    {"level": 1, "room": "Gallery", "name": "Nadia"},
+    {"level": 1, "room": "Corridor", "name": "Fajar"},
+    {"level": 1, "room": "Terrace", "name": "Maya"},
+    {"level": 2, "room": "Sky Gallery", "name": "Dimas"},
+    {"level": 2, "room": "Roof Garden", "name": "Laras"},
+]
+
+WALKER_LINES = [
+    "The escalators are in the atrium. Up to 2F, then up again to 3F.",
+    "They say the Exam Hall only opens once all four computers are done.",
+    "Press M for the map. Left and right show the other floors.",
+    "I always mix up the steps in Order Up... read the slides twice!",
+    "The cafe on the ground floor makes the best coffee on campus.",
+    "Did you review the slides? The boss asks about everything.",
+    "The server room on 3F is freezing. Bring a jacket.",
+    "Term Match tip: read the definition first, then find the term.",
+    "Sorry, I'm late for class!",
+    "The roof garden is so nice in the afternoon.",
+    "Sort It Out gets faster and faster. Don't panic.",
+    "Have you seen my notes? I think I left them in the library.",
+]
+
 RUGS = [
     {"level": 0, "rect": [24, 21, 5, 5], "style": "teal"},
     {"level": 0, "rect": [32, 16, 9, 5], "style": "red"},
@@ -521,6 +552,8 @@ def main():
         "escalators": ESCALATORS,
         "npcs": NPCS,
         "rugs": RUGS,
+        "walkers": WALKERS,
+        "walker_lines": WALKER_LINES,
     }
     OUT.write_text(json.dumps(data, indent=1))
     if "--preview" in sys.argv:

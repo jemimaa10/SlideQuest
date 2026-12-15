@@ -59,7 +59,15 @@ func _run() -> void:
 
 	if main.end_layer == null:
 		_fail("end screen did not show")
-	print("NPCs: %d, computers: %d" % [main.npcs.size(), cells.size() - 1])
+	print("NPCs: %d, students walking: %d, computers: %d" % [main.npcs.size(), main.crowd.walkers.size(), cells.size() - 1])
+	if main.crowd.walkers.size() < 10:
+		_fail("only %d students walking" % main.crowd.walkers.size())
+	var moved := 0
+	for walker in main.crowd.walkers:
+		if walker.steps > 0:
+			moved += 1
+	if moved == 0:
+		_fail("no student walked anywhere")
 	print("whole building: %d of %d right" % [main.total_correct, main.total_questions])
 	print("SELFTEST PASS" if failures == 0 else "SELFTEST FAIL (%d)" % failures)
 	quit(failures)

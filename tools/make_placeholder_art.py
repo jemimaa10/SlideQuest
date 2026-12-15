@@ -9,7 +9,8 @@ Writes:
   assets/tiles.json   the names in each atlas (main.gd looks tiles up by name);
                       atlases are grids of tiles, "columns" wide
   assets/player.png   3 frames of the player (idle, step, step)
-  assets/npcs.png     one frame per NPC
+  assets/npcs.png     one frame per NPC who stays put
+  assets/walkers.png  the students walking round: one row each, 3 frames
   assets/ui/*.png     24x24 star and heart icons
 
 Name conventions main.gd relies on:
@@ -1418,6 +1419,36 @@ NPC_LOOKS = [
 ]
 
 
+def walker_looks(count=12, seed=42):
+    """Students for the people walking round the building: varied skin, hair and clothes."""
+    rnd = random.Random(seed)
+    skins = ["#f3cfb0", "#eec5a3", "#e1ad85", "#d9a57e", "#c98f68", "#b07a55", "#8f5f42"]
+    hairs = ["#1f1c1a", "#2a201c", "#4a2e22", "#6a3d22", "#8a5a34", "#c8602b", "#b9bcc2", "#3a2a4a"]
+    shirts = ["#4f7fb5", "#c9544b", "#5d9a6a", "#e3b341", "#8d6bb5", "#3d8b85", "#e98a4f", "#f4f4f1",
+              "#2f3540", "#d97fa0", "#6b4a33", "#9fb58f"]
+    pants = ["#3c4652", "#2b3038", "#4a3b2b", "#5a6474", "#2f4a6a", "#6b5a4a"]
+    shoes = ["#2a2224", "#f4f4f1", "#c9544b", "#3a404c"]
+    looks = []
+    for i in range(count):
+        shirt = shirts[i % len(shirts)]
+        look = {
+            "skin": rnd.choice(skins), "hair": rnd.choice(hairs),
+            "style": ("short", "bun", "long", "spiky")[i % 4],
+            "shirt": shirt, "inner": rnd.choice((shirt, "#f4f4f1", lit(shirt, .3))),
+            "pants": rnd.choice(pants), "shoes": rnd.choice(shoes),
+            "glasses": rnd.random() < .3,
+        }
+        extra = rnd.random()
+        if extra < .4:
+            look["straps"] = rnd.choice(("#2f3540", "#c9544b", "#e3b341", "#4f7fb5"))
+        elif extra < .55:
+            look["lanyard"] = rnd.choice(("#6cc070", "#4f7fb5", "#e5534b"))
+        elif extra < .7:
+            look["scarf"] = rnd.choice(("#e3b341", "#c9544b", "#3d8b85"))
+        looks.append(look)
+    return looks
+
+
 def character(look, frame):
     c = Canvas(T, T)
     skin, hair, shirt = look["skin"], look["hair"], look["shirt"]
@@ -1665,6 +1696,12 @@ def build_tiles():
 def build_characters():
     strip([character(PLAYER, f) for f in range(3)]).save(OUT / "player.png")
     strip([character(look, 0) for look in NPC_LOOKS]).save(OUT / "npcs.png")
+    # one row per student, 3 frames each (idle, step, step), like the player
+    rows = [strip([character(look, f) for f in range(3)]) for look in walker_looks()]
+    sheet = Image.new("RGBA", (T * 3, T * len(rows)), (0, 0, 0, 0))
+    for i, row in enumerate(rows):
+        sheet.paste(row, (0, i * T))
+    sheet.save(OUT / "walkers.png")
 
 
 def build_icons():

@@ -36,6 +36,7 @@ const Sfx := preload("res://scripts/sfx.gd")
 const Radar := preload("res://scripts/ui/radar.gd")
 const MapView := preload("res://scripts/ui/map_view.gd")
 const WorldFx := preload("res://scripts/world_fx.gd")
+const Walkers := preload("res://scripts/walkers.gd")
 const TILES_TEXTURE := preload("res://assets/tiles.png")
 const OBJECTS_TEXTURE := preload("res://assets/objects.png")
 const SHADOWS_TEXTURE := preload("res://assets/shadows.png")
@@ -137,6 +138,10 @@ var escalators: Array = []
 ## footprint cell -> index in escalators
 var escalator_of := {}
 var riding := false
+## students walking round (scripts/walkers.gd)
+var crowd: Node
+## how long a click path has been waiting for a student to get out of the way
+var path_blocked := 0.0
 var fade: ColorRect
 var fx: Node2D
 
@@ -205,6 +210,10 @@ func _ready() -> void:
 	fx.main = self
 	add_child(fx)
 	fx.build()
+	crowd = Walkers.new()
+	crowd.main = self
+	add_child(crowd)
+	crowd.spawn(map.get("walkers", []), map.get("walker_lines", []))
 	_build_minimap()
 	_build_hud()
 	window = StationWindow.new()
@@ -772,12 +781,21 @@ func _process(_delta: float) -> void:
 		var esc := _escalator_from(player_cell, dir)
 		if esc >= 0:
 			_ride(esc)
-		elif _walkable(next):
+		elif _walkable(next) and not crowd.has_walker(next):
 			_step_to(next)
 		elif dir.x != 0:
 			player.flip_h = dir.x < 0
 		return
 	if not path.is_empty():
+		if crowd.has_walker(path[0]):
+			# someone is in the way: wait for them, give up after a while
+			path_blocked += _delta
+			if path_blocked > 2.0:
+				path.clear()
+				pending_target = NO_CELL
+				path_blocked = 0.0
+			return
+		path_blocked = 0.0
 		_step_to(path.pop_front())
 		return
 	if pending_target != NO_CELL:
@@ -852,7 +870,7 @@ func _unhandled_input(event: InputEvent) -> void:
 
 
 func _is_interactable(cell: Vector2i) -> bool:
-	return stations.has(cell) or npcs.has(cell) or escalator_of.has(cell)
+	return stations.has(cell) or npcs.has(cell) or escalator_of.has(cell) or crowd.has_walker(cell)
 
 
 ## Click or tap: walk to a floor cell, or walk next to a computer or person and use it.
@@ -922,7 +940,10 @@ func _adjacent_interactable(cell: Vector2i) -> Vector2i:
 
 
 func _interact(cell: Vector2i) -> void:
-	if escalator_of.has(cell):
+	if crowd.has_walker(cell):
+		var said: Dictionary = crowd.talk(cell)
+		show_toast("%s: %s" % [said.name, said.line], 4.5)
+	elif escalator_of.has(cell):
 		var index: int = escalator_of[cell]
 		var esc: Dictionary = escalators[index]
 		if player_cell in esc.entry:

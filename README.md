@@ -95,6 +95,10 @@ can be reached. Edit that script rather than the JSON.
   down ones at their north end.
 - `npcs`: who stands on the `n` cells of each room, and what they say.
 - `rugs`: `level`, `rect` `[x, y, w, h]` and `style` (`red`, `teal` or `gold`).
+- `walkers`: students who walk round (`level`, `room` they start in, `name`), and
+  `walker_lines`, one thing each of them says when you talk to them (E or a click).
+  They wander their room and the rooms next door, wait for each other and for the
+  player, and nobody walks through anybody (`scripts/walkers.gd`).
 
 In the game the floors sit side by side in one grid; the camera keeps to the floor
 the player is on, the radar shows how many computers wait upstairs and downstairs,
@@ -112,6 +116,7 @@ A map for another major is another file with its own rooms and props.
 |---|---|
 | `scenes/main.tscn` | The only scene; everything else is built from code. |
 | `scripts/main.gd` | Loads the map, movement, computers, NPCs, Exam Hall door, HUD, title and end screens. |
+| `scripts/walkers.gd` | Students walking round the building, and what they say. |
 | `scripts/world_fx.gd` | Lighting and atmosphere: ambient tone, lamps, sun shafts, glows, vignette. |
 | `scripts/ui/` | The round radar, the full map view, and the circle mask shader. |
 | `data/maps/` | Building maps (made by `tools/make_map.py`). |
