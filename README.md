@@ -6,10 +6,11 @@ classroom, server room, lounge and more). Every computer runs a mini game built
 from the slides; once all of them are done, the Exam Hall opens for the boss.
 A round radar in the corner points to the computers, and M opens the full map.
 
-Decks come from the backend in `backend/` (Laravel): upload a .pptx, Gemini
-turns the slides into game items, you review and publish, and the game's title
-screen lists the published decks. Without the backend running, the game plays
-the hand-written sample pack, `data/sample_pack.json`, which has the same format.
+The game is played on the SlideQuest website in `backend/` (Laravel): log in,
+upload a .pptx, Gemini turns the slides into game items, you check them and press
+Play. The game runs in the page, and when you beat the boss the result goes to
+your history on the website. Played on its own (F5 in Godot), the game uses the
+hand-written sample pack, `data/sample_pack.json`, which has the same format.
 
 ## Run it
 
@@ -17,9 +18,16 @@ the hand-written sample pack, `data/sample_pack.json`, which has the same format
 2. Open this folder in the Godot Project Manager (**Import**, pick `project.godot`).
 3. Press **F5**.
 
-To play your own decks, run the backend (see `backend/README.md`) and pick the
-deck on the title screen. The backend address is in `data/config.json`
-(`api_url`, default `http://127.0.0.1:8000`).
+To play in the browser, build the web version once and run the website:
+
+```
+tools\export_web.cmd        # writes backend\public\game (needs Godot's export templates)
+```
+
+then follow `backend/README.md`. The website starts each game with a one-time play
+token (`game/index.html?play=TOKEN`); the game loads that deck from
+`/api/plays/TOKEN` and sends the score to `/api/plays/TOKEN/finish`. On desktop the
+same works with `-- --play=TOKEN --api=http://127.0.0.1:8000`.
 
 Controls: WASD, arrow keys or click/tap to walk. **E**, Space or a click on a
 computer to use it, or on a person to talk. **M** or Tab opens the full map.
@@ -61,13 +69,16 @@ decides when a mode has too little content.
 
 A building is one JSON file in `data/maps/` (see `cs_building.json`):
 
-- `rows`: the map as text, one character per 16x16 tile.
+- `rows`: the map as text, one character per 32x32 tile.
   `#` wall, `.` floor, `@` player start, `C` computer, `B` boss terminal,
   `L` locked Exam Hall door, `n` a person (filled from `npcs`).
   Decorated walls: `W` window, `M` whiteboard, `T` TV, `K` clock, `O` poster, `E` glass entrance.
-  Props: `u` desk with PC, `k` desk, `t` table, `c` coffee table, `h`/`g`/`q` blue/green/red chair,
+  Props: `u` desk with PC, `k` desk, `t` table, `c` coffee table, `h` office chair, `g` bench, `q` armchair,
   `S` bookshelf, `p` plant, `v` vending machine, `w` water dispenser, `r` reception counter,
   `f` sofa, `x` server rack, `l` locker, `P` printer, `b` bin.
+  Desks (`u`, `k`, `C`, `B`), tables, benches, shelves, counters, sofas, racks, whiteboards,
+  glass entrances and the Exam Hall door join with the same kind next to them on a row
+  into one long piece.
 - `rooms`: name, rectangle `[x, y, w, h]`, floor type, and the game `mode` its computer runs.
   A floor cell outside every room is drawn as a doorway.
 - `npcs`: who stands on the `n` cells of each room, and what they say.
@@ -82,8 +93,9 @@ A map for another major is another file with its own rooms and props.
 | `scripts/main.gd` | Loads the map, movement, computers, NPCs, Exam Hall door, HUD, title and end screens. |
 | `scripts/ui/` | The round radar, the full map view, and the circle mask shader. |
 | `data/maps/` | Building maps. |
-| `data/config.json` | Where the backend runs. |
-| `backend/` | The Laravel app: slides to game packs, review screen, API. Hidden from Godot by `.gdignore`. |
+| `data/config.json` | Where the website runs, for the desktop build. |
+| `export_presets.cfg`, `tools/export_web.cmd` | The web export the website embeds. |
+| `backend/` | The Laravel website: accounts, slides to game packs, review, play, history. Hidden from Godot by `.gdignore`. |
 | `scripts/station_window.gd` | The window a computer opens: hosts a mode, then shows the result screen. |
 | `scripts/modes/` | One script per game mode, all extending `mode_base.gd`. |
 | `scripts/pack_builder.gd` | Game pack loading and per-mode data. |
@@ -93,7 +105,8 @@ A map for another major is another file with its own rooms and props.
 
 ## Placeholder art and sound
 
-`assets/tiles.png` (+ `tiles.json` with the tile names), `assets/player.png`,
+`assets/tiles.png` (floors, 32x32), `assets/objects.png` (walls and props, 32x48: they rise
+16 px over the cell above), `tiles.json` with the names of both, `assets/player.png`,
 `assets/npcs.png`, `assets/ui/` and `assets/sfx/` are generated, not drawn. Rebuild them with:
 
 ```

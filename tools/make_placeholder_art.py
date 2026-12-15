@@ -1,11 +1,21 @@
-"""Generate the placeholder pixel art.
+"""Generate the game's pixel art: 32x32 tiles in a cosy 3/4 top-down style.
 
 Writes:
-  assets/tiles.png + assets/tiles.json  one row of 16x16 tiles and their names
-                                         (floors, walls, props; main.gd looks tiles up by name)
-  assets/player.png                      3 walk frames of the player
-  assets/npcs.png                        one frame per NPC
-  assets/ui/*.png                        12x12 star and heart icons
+  assets/tiles.png    floors and floor shadows, one row of 32x32 tiles
+  assets/objects.png  walls and props, one row of 32x48 tiles: the bottom 32 px
+                      are the cell, the top 16 px rise over the cell above
+  assets/tiles.json   the names of both rows (main.gd looks tiles up by name)
+  assets/player.png   3 frames of the player (idle, step, step)
+  assets/npcs.png     one frame per NPC
+  assets/ui/*.png     24x24 star and heart icons
+
+Name conventions main.gd relies on:
+  floor_<type>_<0..3>        floor variants, picked per cell
+  shade_<1..7>               floor shadow: bit 1 wall above, 2 wall left, 4 wall right
+  wall_top_<0..15>           wall seen from above; bits are open sides N=1 E=2 S=4 W=8
+  wall_face_<0..7>           wall with its face showing; bits N=1 E=2 W=4
+  <prop>_<s|l|m|r>           props that join with neighbours on the same row:
+                             single, left end, middle, right end
 
 Everything is drawn from code so it can be regenerated or tweaked. To use real
 art, replace the PNGs and keep the tile names in tiles.json.
@@ -13,524 +23,1237 @@ art, replace the PNGs and keep the tile names in tiles.json.
 Run from the project folder:  python tools/make_placeholder_art.py
 """
 import json
+import random
 from pathlib import Path
 
-from PIL import Image
+from PIL import Image, ImageDraw
 
-T = 16
+T = 32
+LIFT = 16
+PH = T + LIFT
 OUT = Path(__file__).resolve().parent.parent / "assets"
-INK = "#2a2d34"  # outline colour for props and characters
+FLOOR_VARIANTS = 4
+JOINS = ("s", "l", "m", "r")
+INK = (38, 24, 30)
+SHADOW = (58, 36, 30)
 
 
-def rgb(hex_color):
-    hex_color = hex_color.lstrip("#")
-    return tuple(int(hex_color[i:i + 2], 16) for i in (0, 2, 4)) + (255,)
+# ---------------------------------------------------------------- colour helpers
+
+def hexrgb(c):
+    c = c.lstrip("#")
+    return tuple(int(c[i:i + 2], 16) for i in (0, 2, 4))
 
 
-class Tile:
-    """A 16x16 drawing surface."""
+def mix(a, b, t):
+    a, b = hexrgb(a), hexrgb(b)
+    return "#%02x%02x%02x" % tuple(max(0, min(255, round(a[i] + (b[i] - a[i]) * t))) for i in range(3))
 
-    def __init__(self):
-        self.img = Image.new("RGBA", (T, T), (0, 0, 0, 0))
 
-    def px(self, x, y, color):
-        if 0 <= x < T and 0 <= y < T:
-            self.img.putpixel((x, y), rgb(color))
+def lit(c, t):
+    return mix(c, "#fff6e4", t)
 
-    def rect(self, x0, y0, x1, y1, color):
-        for y in range(y0, y1 + 1):
-            for x in range(x0, x1 + 1):
-                self.px(x, y, color)
 
-    def outline(self, color=INK):
-        solid = {(x, y) for y in range(T) for x in range(T) if self.img.getpixel((x, y))[3]}
-        for y in range(T):
-            for x in range(T):
-                if (x, y) in solid:
+def dim(c, t):
+    return mix(c, "#2a1a20", t)
+
+
+def tint(c, t):
+    return lit(c, t) if t >= 0 else dim(c, -t)
+
+
+class Canvas:
+    def __init__(self, w=T, h=T):
+        self.w, self.h = w, h
+        self.img = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+        self.p = self.img.load()
+
+    def px(self, x, y, c):
+        if 0 <= x < self.w and 0 <= y < self.h:
+            self.p[x, y] = hexrgb(c) + (255,)
+
+    def rect(self, x0, y0, x1, y1, c):
+        rgba = hexrgb(c) + (255,)
+        for y in range(max(y0, 0), min(y1, self.h - 1) + 1):
+            for x in range(max(x0, 0), min(x1, self.w - 1) + 1):
+                self.p[x, y] = rgba
+
+    def hline(self, x0, x1, y, c):
+        self.rect(x0, y, x1, y, c)
+
+    def vline(self, x, y0, y1, c):
+        self.rect(x, y0, x, y1, c)
+
+    def ellipse(self, cx, cy, rx, ry, c):
+        for y in range(int(cy - ry) - 1, int(cy + ry) + 2):
+            for x in range(int(cx - rx) - 1, int(cx + rx) + 2):
+                if ((x + 0.5 - cx) / rx) ** 2 + ((y + 0.5 - cy) / ry) ** 2 <= 1.0:
+                    self.px(x, y, c)
+
+    def frame(self, x0, y0, x1, y1, c):
+        self.hline(x0, x1, y0, c)
+        self.hline(x0, x1, y1, c)
+        self.vline(x0, y0, y1, c)
+        self.vline(x1, y0, y1, c)
+
+    def solid(self, x, y):
+        return 0 <= x < self.w and 0 <= y < self.h and self.p[x, y][3] == 255
+
+    def outline(self):
+        """Give every shape a dark rim, a darker version of the colour it borders."""
+        adds = []
+        for y in range(self.h):
+            for x in range(self.w):
+                if self.p[x, y][3]:
                     continue
-                if any((x + dx, y + dy) in solid for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1))):
-                    self.px(x, y, color)
+                for dx, dy in ((0, 1), (0, -1), (1, 0), (-1, 0)):
+                    if self.solid(x + dx, y + dy):
+                        r, g, b, _ = self.p[x + dx, y + dy]
+                        adds.append((x, y, (round(r * .3 + INK[0] * .7), round(g * .3 + INK[1] * .7),
+                                            round(b * .3 + INK[2] * .7), 255)))
+                        break
+        for x, y, c in adds:
+            self.p[x, y] = c
         return self
+
+    def shadow(self, cx, cy, rx, ry, alpha=70):
+        """A soft contact shadow, only where nothing is drawn yet."""
+        for y in range(int(cy - ry) - 1, int(cy + ry) + 2):
+            for x in range(int(cx - rx) - 1, int(cx + rx) + 2):
+                d = ((x + 0.5 - cx) / rx) ** 2 + ((y + 0.5 - cy) / ry) ** 2
+                if d <= 1.0 and 0 <= x < self.w and 0 <= y < self.h and self.p[x, y][3] == 0:
+                    a = alpha if d < 0.55 else alpha * 0.55
+                    self.p[x, y] = SHADOW + (int(a),)
+
+    def crop(self, x0, w):
+        out = Canvas(w, self.h)
+        out.img = self.img.crop((x0, 0, x0 + w, self.h))
+        out.p = out.img.load()
+        return out
+
+
+def joined(j, draw, h=PH):
+    """Draw a piece that joins with its neighbours on a 3-tile strip, keep the middle.
+
+    draw(c, x0, x1, mx) gets the piece's span on the strip and the middle tile's left x.
+    Ends of the piece that fall outside the middle tile are cut off, so a row of tiles
+    s / l m r reads as one long piece."""
+    c = Canvas(3 * T, h)
+    x0 = 0 if j in ("m", "r") else T
+    x1 = 3 * T - 1 if j in ("l", "m") else 2 * T - 1
+    draw(c, x0, x1, T)
+    c.outline()
+    return c.crop(T, T)
 
 
 # ---------------------------------------------------------------- floors
 
+def floor_plank(base, seed, plank_h=8):
+    """Long horizontal boards; a board ends in about half the tiles, so rows run on."""
+    rnd = random.Random(seed)
+    c = Canvas()
+    seam = dim(base, .22)
+    for row in range(T // plank_h):
+        y0 = row * plank_h
+        joint = rnd.randrange(3, T - 4) if rnd.random() < .5 else None
+        t_left, t_right = rnd.choice((-.04, -.02, 0, .02, .04)), rnd.choice((-.04, -.02, 0, .02, .04))
+        for y in range(y0, y0 + plank_h):
+            for x in range(T):
+                col = tint(base, t_left if joint is None or x < joint else t_right)
+                if y == y0:
+                    col = lit(col, .07)
+                elif y == y0 + plank_h - 1:
+                    col = seam
+                c.px(x, y, col)
+        if joint is not None:
+            c.vline(joint, y0, y0 + plank_h - 2, seam)
+        for _ in range(2):
+            gx, gy = rnd.randrange(T), rnd.randrange(y0 + 2, y0 + plank_h - 2)
+            c.hline(gx, gx + rnd.randrange(3, 7), gy, dim(base, .06))
+        if rnd.random() < .15:
+            kx, ky = rnd.randrange(2, T - 3), y0 + plank_h // 2 - 1
+            c.rect(kx, ky, kx + 1, ky, dim(base, .14))
+    return c
+
+
+def floor_squares(base, seed, size=16):
+    rnd = random.Random(seed)
+    c = Canvas()
+    for sy in range(0, T, size):
+        for sx in range(0, T, size):
+            t = rnd.choice((-.03, 0, 0, .03))
+            sq = tint(base, t)
+            c.rect(sx, sy, sx + size - 1, sy + size - 1, sq)
+            c.hline(sx, sx + size - 2, sy, lit(sq, .18))
+            c.vline(sx, sy, sy + size - 2, lit(sq, .12))
+            c.hline(sx, sx + size - 1, sy + size - 1, dim(sq, .22))
+            c.vline(sx + size - 1, sy, sy + size - 1, dim(sq, .22))
+            c.hline(sx + 1, sx + size - 2, sy + size - 2, dim(sq, .06))
+            for _ in range(4):
+                c.px(sx + rnd.randrange(2, size - 2), sy + rnd.randrange(2, size - 2), dim(sq, .07))
+            if rnd.random() < .5:
+                c.rect(sx + 2, sy + 2, sx + 4, sy + 2, lit(sq, .3))
+    return c
+
+
+def floor_marble(base, seed):
+    rnd = random.Random(seed)
+    c = floor_squares(base, seed, 32)
+    x, y = rnd.randrange(T), 1
+    for _ in range(40):
+        c.px(x, y, dim(base, .1))
+        x = (x + rnd.choice((-1, 0, 1, 1))) % T
+        y += rnd.choice((0, 1))
+        if y > T - 3:
+            break
+    return c
+
+
+def floor_carpet(base, seed):
+    rnd = random.Random(seed)
+    c = Canvas()
+    c.rect(0, 0, T - 1, T - 1, base)
+    for y in range(T):
+        for x in range(T):
+            r = rnd.random()
+            if r < .12:
+                c.px(x, y, dim(base, .07))
+            elif r < .19:
+                c.px(x, y, lit(base, .06))
+    for ox, oy in ((8, 8), (24, 24)):
+        for dx, dy in ((0, -2), (-1, -1), (1, -1), (-2, 0), (2, 0), (-1, 1), (1, 1), (0, 2)):
+            c.px(ox + dx, oy + dy, lit(base, .14))
+        c.px(ox, oy, dim(base, .16))
+    return c
+
+
+def floor_grate(base, seed):
+    rnd = random.Random(seed)
+    c = Canvas()
+    for sy in range(0, T, 16):
+        for sx in range(0, T, 16):
+            c.rect(sx, sy, sx + 15, sy + 15, base)
+            c.hline(sx, sx + 15, sy, lit(base, .14))
+            c.vline(sx, sy, sy + 15, lit(base, .1))
+            c.hline(sx, sx + 15, sy + 15, dim(base, .4))
+            c.vline(sx + 15, sy, sy + 15, dim(base, .4))
+            for y in (4, 7, 10):
+                c.hline(sx + 4, sx + 11, sy + y, dim(base, .45))
+                c.hline(sx + 4, sx + 11, sy + y + 1, lit(base, .06))
+            for rx, ry in ((2, 2), (13, 2), (2, 13), (13, 13)):
+                c.px(sx + rx, sy + ry, lit(base, .3))
+            if rnd.random() < .3:
+                c.px(sx + rnd.randrange(3, 13), sy + 12, "#6cc070")
+    return c
+
+
+def floor_parquet(base, seed):
+    rnd = random.Random(seed)
+    c = Canvas()
+    for by in range(4):
+        for bx in range(4):
+            col = tint(base, rnd.choice((-.03, -.01, 0, .02)))
+            x0, y0 = bx * 8, by * 8
+            c.rect(x0, y0, x0 + 7, y0 + 7, col)
+            if (bx + by) % 2 == 0:
+                for y in (y0 + 3, y0 + 7):
+                    c.hline(x0, x0 + 7, y, dim(col, .12))
+            else:
+                for x in (x0 + 3, x0 + 7):
+                    c.vline(x, y0, y0 + 7, dim(col, .12))
+    return c
+
+
 FLOORS = {
-    # name: (base, alt, line, style)
-    "lobby": ("#e6e9ec", "#dfe3e7", "#c9ced4", "tile"),
-    "atrium": ("#cfd8dc", "#c8d2d7", "#b4bfc5", "tile"),
-    "library": ("#b98a5e", "#b3845a", "#9a6f48", "plank"),
-    "lab": ("#bcc8d4", "#b5c2cf", "#9fadbb", "tile"),
-    "server": ("#5b6573", "#57616e", "#47505b", "grate"),
-    "classroom": ("#d1b48c", "#cbad84", "#b4966e", "plank"),
-    "lounge": ("#c9b8a0", "#c5b39b", "#b3a189", "carpet"),
-    "study": ("#c4d3c4", "#bdcdbd", "#a8b8a8", "tile"),
-    "exam": ("#d9d4cc", "#d3cdc4", "#bfb8ad", "tile"),
+    # name: (style, base colour); main.gd's FLOOR_COLORS keeps the minimap close to these
+    "lobby": (floor_squares, "#e7dccb"),
+    "atrium": (floor_marble, "#ddd5c7"),
+    "library": (floor_plank, "#b07b4c"),
+    "lab": (floor_plank, "#d7b688"),
+    "server": (floor_grate, "#566070"),
+    "classroom": (floor_plank, "#c99a62"),
+    "lounge": (floor_carpet, "#b57d66"),
+    "study": (floor_carpet, "#9db08c"),
+    "exam": (floor_parquet, "#c8a273"),
 }
 
 
-def floor_tile(base, line, style, seed):
-    t = Tile()
-    t.rect(0, 0, 15, 15, base)
-    if style == "tile":
-        t.rect(0, 15, 15, 15, line)
-        t.rect(15, 0, 15, 15, line)
-        t.px(4 + seed, 5, line)
-    elif style == "plank":
-        for y in (3, 7, 11, 15):
-            t.rect(0, y, 15, y, line)
-        for x, y0 in ((5 + seed, 0), (11, 4), (2 + seed, 8), (9, 12)):
-            t.rect(x, y0, x, y0 + 2, line)
-    elif style == "grate":
-        t.rect(0, 15, 15, 15, line)
-        t.rect(15, 0, 15, 15, line)
-        for y in range(2, 14, 3):
-            t.rect(3, y, 12, y, line)
-    elif style == "carpet":
-        for x, y in ((2, 3), (9, 1), (13, 8), (5, 11), (11, 13), (7, 6)):
-            t.px((x + seed * 3) % 16, y, line)
-    return t
+def floor_door():
+    c = floor_squares("#cfc3ad", 7, 8)
+    return c
 
 
-def door_floor():
-    t = floor_tile("#d4d8dc", "#b4bac1", "tile", 0)
-    t.rect(0, 6, 15, 9, "#9aa3ad")
-    t.rect(0, 7, 15, 8, "#aab2bb")
-    return t
+def shade(mask):
+    """Shadow a wall casts on the floor next to it."""
+    c = Canvas()
+    levels_n = (96, 76, 58, 42, 30, 20, 12, 6)
+    levels_side = (54, 34, 18, 8)
+    for y in range(T):
+        for x in range(T):
+            a = 0
+            if mask & 1 and y < len(levels_n):
+                a = max(a, levels_n[y])
+            if mask & 2 and x < len(levels_side):
+                a = max(a, levels_side[x])
+            if mask & 4 and T - 1 - x < len(levels_side):
+                a = max(a, levels_side[T - 1 - x] * .6)
+            if a:
+                c.p[x, y] = SHADOW + (int(a),)
+    return c
 
 
 # ---------------------------------------------------------------- walls
 
-WALL_TOP = "#3d4552"
-WALL_FACE = "#ece7df"
-WALL_SHADE = "#d8d2c8"
-BASEBOARD = "#a99f91"
+CAP = "#e6d7b8"
+CAP_LINE = "#3b2c30"
+FACE = "#efe4cc"
+BASE_WOOD = "#8c5a35"
 
 
-def wall_face():
-    t = Tile()
-    t.rect(0, 0, 15, 15, WALL_FACE)
-    t.rect(0, 0, 15, 2, WALL_TOP)
-    t.rect(0, 3, 15, 3, "#2c323c")
-    t.rect(0, 12, 15, 13, WALL_SHADE)
-    t.rect(0, 14, 15, 15, BASEBOARD)
-    return t
+def cap(c, x0, y0, x1, y1, n=False, e=False, s=False, w=False, seed=0):
+    rnd = random.Random(seed)
+    c.rect(x0, y0, x1, y1, CAP)
+    for _ in range((x1 - x0 + 1) * (y1 - y0 + 1) // 18):
+        c.px(rnd.randrange(x0, x1 + 1), rnd.randrange(y0, y1 + 1), rnd.choice((lit(CAP, .2), dim(CAP, .06))))
+    if n:
+        c.hline(x0, x1, y0, CAP_LINE)
+        c.hline(x0, x1, y0 + 1, lit(CAP, .4))
+    if w:
+        c.vline(x0, y0, y1, CAP_LINE)
+        c.vline(x0 + 1, y0 + (2 if n else 0), y1, lit(CAP, .3))
+    if e:
+        c.vline(x1, y0, y1, CAP_LINE)
+        c.vline(x1 - 1, y0 + (2 if n else 0), y1, dim(CAP, .12))
+    if s:
+        c.hline(x0, x1, y1, CAP_LINE)
+        c.hline(x0 + (2 if w else 0), x1 - (2 if e else 0), y1 - 1, dim(CAP, .14))
 
 
-def wall_top():
-    t = Tile()
-    t.rect(0, 0, 15, 15, WALL_TOP)
-    t.px(4, 5, "#454e5c")
-    t.px(11, 11, "#454e5c")
-    return t
+def face(c, x0, x1, oy=LIFT, seed=0):
+    """Wall face from oy to oy+31: cream paint, a rail and a wood baseboard."""
+    rnd = random.Random(seed)
+    c.rect(x0, oy, x1, oy + 31, FACE)
+    c.hline(x0, x1, oy, dim(FACE, .38))
+    c.hline(x0, x1, oy + 1, dim(FACE, .2))
+    c.hline(x0, x1, oy + 2, dim(FACE, .08))
+    for x in range(x0, x1 + 1):
+        if x % 6 == 0:
+            c.vline(x, oy + 3, oy + 21, lit(FACE, .25))
+    for _ in range((x1 - x0 + 1) // 6):
+        c.px(rnd.randrange(x0, x1 + 1), rnd.randrange(oy + 4, oy + 20), dim(FACE, .05))
+    c.hline(x0, x1, oy + 22, lit(FACE, .3))
+    c.hline(x0, x1, oy + 23, "#d6c4a2")
+    c.hline(x0, x1, oy + 24, dim("#d6c4a2", .2))
+    c.rect(x0, oy + 25, x1, oy + 26, dim(FACE, .06))
+    c.hline(x0, x1, oy + 27, lit(BASE_WOOD, .3))
+    c.rect(x0, oy + 28, x1, oy + 30, BASE_WOOD)
+    c.hline(x0, x1, oy + 31, dim(BASE_WOOD, .45))
+
+
+def wall_top(mask):
+    c = Canvas(T, PH)
+    cap(c, 0, LIFT, T - 1, PH - 1, n=mask & 1, e=mask & 2, s=mask & 4, w=mask & 8, seed=mask)
+    return c
+
+
+def wall_face(mask, seed=0):
+    c = Canvas(T, PH)
+    n, e, w = mask & 1, mask & 2, mask & 4
+    cap(c, 0, 0, T - 1, LIFT - 1, n=n, e=e, w=w, seed=seed + 20)
+    c.hline(0, T - 1, LIFT - 1, dim(CAP, .2))
+    face(c, 0, T - 1, seed=seed)
+    if w:
+        c.vline(0, LIFT, PH - 1, CAP_LINE)
+        c.vline(1, LIFT, PH - 1, dim(FACE, .1))
+    if e:
+        c.vline(T - 1, LIFT, PH - 1, CAP_LINE)
+        c.vline(T - 2, LIFT, PH - 1, dim(FACE, .18))
+    return c
+
+
+def window_glass(c, x0, y0, x1, y1, seed=0):
+    rnd = random.Random(seed)
+    h = y1 - y0
+    for y in range(y0, y1 + 1):
+        c.hline(x0, x1, y, mix("#6fbde6", "#c4e7f6", (y - y0) / max(h, 1)))
+    for _ in range(2):
+        cx, cy = rnd.randrange(x0 + 3, x1 - 3), rnd.randrange(y0 + 2, y0 + max(3, h // 2))
+        c.ellipse(cx, cy, 3.5, 1.6, "#f6fbff")
+        c.ellipse(cx + 2.5, cy - 1, 2.2, 1.6, "#ffffff")
+        c.hline(cx - 2, cx + 3, cy + 1, "#dcedf7")
+    for i in range(3):
+        c.px(x0 + 2 + i, y1 - 2 - i, "#e8f6fd")
+
+
+def deco_window(c, x0=0):
+    ox, oy = x0, LIFT
+    c.rect(ox + 3, oy + 3, ox + 28, oy + 21, "#4b3d3c")
+    c.rect(ox + 4, oy + 4, ox + 27, oy + 20, "#f4efe4")
+    window_glass(c, ox + 6, oy + 6, ox + 25, oy + 18, seed=x0 + 3)
+    c.rect(ox + 15, oy + 6, ox + 16, oy + 18, "#f4efe4")
+    c.hline(ox + 6, ox + 25, oy + 12, "#f4efe4")
+    c.hline(ox + 6, ox + 14, oy + 6, dim("#6fbde6", .15))
+    c.rect(ox + 2, oy + 21, ox + 29, oy + 22, "#fbf7ee")
+    c.hline(ox + 2, ox + 29, oy + 23, dim(FACE, .3))
+
+
+def deco_tv(c, x0=0):
+    ox, oy = x0, LIFT
+    c.rect(ox + 3, oy + 3, ox + 28, oy + 19, "#1f232b")
+    for y in range(oy + 5, oy + 18):
+        c.hline(ox + 5, ox + 26, y, mix("#2b5d92", "#3f8fc9", (y - oy - 5) / 12))
+    c.rect(ox + 7, oy + 7, ox + 16, oy + 9, "#f2c14e")
+    c.rect(ox + 7, oy + 11, ox + 20, oy + 11, "#cfe6f7")
+    c.rect(ox + 7, oy + 13, ox + 17, oy + 13, "#cfe6f7")
+    for i, hgt in enumerate((3, 5, 4, 7)):
+        c.rect(ox + 20 + i * 2, oy + 16 - hgt, ox + 20 + i * 2, oy + 16, "#7fd18b")
+    c.hline(ox + 4, ox + 27, oy + 4, "#3a404c")
+    c.rect(ox + 14, oy + 20, ox + 17, oy + 20, "#2b3038")
+
+
+def deco_clock(c, x0=0):
+    cx, cy = x0 + 16, LIFT + 11
+    c.ellipse(cx, cy, 8, 8, "#6b4a33")
+    c.ellipse(cx, cy, 6.5, 6.5, "#fdfaf2")
+    for dx, dy in ((0, -5), (5, 0), (0, 5), (-5, 0)):
+        c.px(cx + dx - 1 if dx > 0 else cx + dx, cy + dy - 1 if dy > 0 else cy + dy, "#6b4a33")
+    c.vline(cx - 1, cy - 4, cy - 1, "#2b2b2b")
+    c.hline(cx - 1, cx + 2, cy - 1, "#2b2b2b")
+    c.px(cx + 1, cy + 1, "#d9534f")
+    c.px(cx + 2, cy + 2, "#d9534f")
+    c.px(cx - 4, cy - 4, lit("#6b4a33", .4))
+
+
+def deco_poster(c, x0=0):
+    ox, oy = x0, LIFT
+    c.rect(ox + 8, oy + 2, ox + 23, oy + 21, "#3b2c30")
+    c.rect(ox + 9, oy + 3, ox + 22, oy + 20, "#f6efe0")
+    for y in range(oy + 4, oy + 14):
+        c.hline(ox + 10, ox + 21, y, mix("#f2a65a", "#f7d58b", (y - oy - 4) / 9))
+    c.ellipse(ox + 18, oy + 7, 2.2, 2.2, "#fff4c9")
+    for x in range(ox + 10, ox + 22):
+        top = oy + 13 - max(0, 4 - abs(x - ox - 14))
+        c.vline(x, top, oy + 13, "#5a8a5a")
+    c.hline(ox + 11, ox + 20, oy + 16, "#3b2c30")
+    c.hline(ox + 11, ox + 17, oy + 18, "#9a8c80")
+    c.px(ox + 15, oy + 1, "#d9534f")
+
+
+def board_strip(c, x0, x1, mx):
+    oy = LIFT
+    c.rect(x0 + 2, oy + 2, x1 - 2, oy + 19, "#8d96a0")
+    c.rect(x0 + 3, oy + 3, x1 - 3, oy + 18, "#fafbfb")
+    c.hline(x0 + 3, x1 - 3, oy + 3, "#ffffff")
+    rnd = random.Random(x0 * 7 + x1)
+    for x in range(mx, mx + T, 8):
+        if x0 + 5 <= x <= x1 - 12:
+            col = rnd.choice(("#3f7fc4", "#d9534f", "#3f8f4d", "#3f7fc4"))
+            c.hline(x + 1, x + 6, oy + 6, col)
+            c.hline(x + 1, x + rnd.randrange(3, 7), oy + 9, dim("#9aa5b1", .1))
+            c.hline(x + 1, x + rnd.randrange(2, 6), oy + 12, dim("#9aa5b1", .1))
+            if rnd.random() < .5:
+                c.frame(x + 1, oy + 14, x + 5, oy + 16, col)
+    c.rect(x0 + 1, oy + 19, x1 - 1, oy + 21, "#aab2bb")
+    c.hline(x0 + 1, x1 - 1, oy + 19, "#d4d9de")
+    for x in range(mx + 6, mx + T, 14):
+        if x0 + 4 <= x <= x1 - 6:
+            c.rect(x, oy + 18, x + 3, oy + 18, rnd.choice(("#3f7fc4", "#d9534f", "#2b2b2b")))
+
+
+def entrance_strip(c, x0, x1, mx):
+    oy = LIFT
+    c.rect(x0, oy, x1, oy + 31, "#5f6b78")
+    c.rect(x0 + 2, oy + 2, x1 - 2, oy + 31, "#4c5763")
+    for x in range(mx, mx + T):
+        if x0 + 3 <= x <= x1 - 3:
+            seam = (x - mx) in (0, 31)
+            for y in range(oy + 3, oy + 31):
+                c.px(x, y, "#4c5763" if seam else mix("#9fd2ee", "#d6eef9", (y - oy) / 30))
+    for x in range(mx + 4, mx + 28, 9):
+        for i in range(10):
+            c.px(x + i // 2, oy + 6 + i, "#eef8fd")
+    c.rect(mx + 26, oy + 14, mx + 27, oy + 22, "#c9d0d6")
+    c.rect(mx + 4, oy + 14, mx + 5, oy + 22, "#c9d0d6")
+    c.hline(x0, x1, oy + 31, "#3a4049")
+
+
+def entrance_south_strip(c, x0, x1, mx):
+    cap(c, x0, LIFT, x1, PH - 1, n=True, s=True)
+    c.rect(x0 + 1, LIFT + 10, x1 - 1, LIFT + 21, "#5f6b78")
+    for x in range(x0 + 1, x1):
+        c.vline(x, LIFT + 12, LIFT + 19, "#4c5763" if (x - mx) % 32 in (0, 31) else "#a9d7ef")
+    for x in range(mx + 5, mx + 27, 8):
+        c.px(x, LIFT + 13, "#eef8fd")
+        c.px(x + 1, LIFT + 14, "#eef8fd")
+
+
+def boss_strip(open_):
+    def draw(c, x0, x1, mx):
+        oy = LIFT
+        mid = (x0 + x1) // 2
+        c.rect(x0, oy, x1, oy + 31, "#3e2a28")
+        c.rect(mid - 4, oy - 8, mid + 4, oy - 4, "#2b3038")
+        c.rect(mid - 3, oy - 7, mid + 3, oy - 5, "#6cc070" if open_ else "#e5534b")
+        if open_:
+            for y in range(oy + 2, oy + 32):
+                c.hline(x0 + 3, x1 - 3, y, mix("#7a6650", "#c8a273", (y - oy) / 22))
+            c.rect(x0 + 3, oy + 2, x0 + 5, oy + 31, "#8a3b33")
+            c.rect(x1 - 5, oy + 2, x1 - 3, oy + 31, "#8a3b33")
+        else:
+            c.rect(x0 + 3, oy + 2, x1 - 3, oy + 31, "#8a3b33")
+            for px0 in range(mx, mx + T, 16):
+                if x0 + 3 <= px0 + 2 and px0 + 13 <= x1 - 3:
+                    c.frame(px0 + 3, oy + 5, px0 + 12, oy + 14, dim("#8a3b33", .3))
+                    c.frame(px0 + 3, oy + 18, px0 + 12, oy + 28, dim("#8a3b33", .3))
+                    c.hline(px0 + 4, px0 + 11, oy + 6, lit("#8a3b33", .2))
+                    c.hline(px0 + 4, px0 + 11, oy + 19, lit("#8a3b33", .2))
+            c.vline(mid, oy + 2, oy + 31, "#4a2420")
+            c.rect(mid - 3, oy + 15, mid - 2, oy + 18, "#f2c14e")
+            c.rect(mid + 2, oy + 15, mid + 3, oy + 18, "#f2c14e")
+    return draw
 
 
 def decorated(draw):
-    t = wall_face()
-    draw(t)
-    return t
+    c = wall_face(1)
+    draw(c)
+    return c
 
 
-def window(t):
-    t.rect(2, 5, 13, 12, "#5b6b7d")
-    t.rect(3, 6, 12, 11, "#a8d3ef")
-    t.rect(3, 6, 6, 7, "#d8eefb")
-    t.rect(7, 6, 8, 11, "#5b6b7d")
+def window_south():
+    c = Canvas(T, PH)
+    cap(c, 0, LIFT, T - 1, PH - 1, n=True, s=True, seed=5)
+    c.rect(3, LIFT + 11, 28, LIFT + 20, "#4b3d3c")
+    window_glass(c, 4, LIFT + 12, 27, LIFT + 19, seed=9)
+    c.vline(15, LIFT + 12, LIFT + 19, "#f4efe4")
+    return c
 
 
-def board(t):
-    t.rect(0, 5, 15, 12, "#7d8792")
-    t.rect(0, 6, 15, 11, "#f7f8f9")
-    t.rect(2, 7, 7, 7, "#4f8fc9")
-    t.rect(2, 9, 10, 9, "#9aa5b1")
-    t.rect(9, 7, 12, 7, "#d9534f")
+def wall_strip(j, draw, south=False):
+    """A decoration that spans several wall cells (whiteboard, glass doors, double door)."""
+    def full(c, x0, x1, mx):
+        if not south:
+            cap(c, 0, 0, 3 * T - 1, LIFT - 1, n=True)
+            c.hline(0, 3 * T - 1, LIFT - 1, dim(CAP, .2))
+            face(c, 0, 3 * T - 1)
+        draw(c, x0, x1, mx)
+    c = Canvas(3 * T, PH)
+    x0 = 0 if j in ("m", "r") else T
+    x1 = 3 * T - 1 if j in ("l", "m") else 2 * T - 1
+    full(c, x0, x1, T)
+    return c.crop(T, T)
 
 
-def tv(t):
-    t.rect(1, 4, 14, 11, "#22262c")
-    t.rect(2, 5, 13, 10, "#2f6fa5")
-    t.rect(3, 6, 6, 7, "#7fc1ec")
-    t.rect(7, 12, 8, 12, "#22262c")
+# ---------------------------------------------------------------- props
+
+WOOD = "#c98d55"
+WOOD_FRONT = "#9b643a"
+WOOD_DARK = "#5a3622"
 
 
-def clock(t):
-    for x, y in ((6, 5), (7, 5), (8, 5), (9, 5), (5, 6), (10, 6), (4, 7), (11, 7), (4, 8), (11, 8),
-                 (4, 9), (11, 9), (4, 10), (11, 10), (5, 11), (10, 11), (6, 12), (7, 12), (8, 12), (9, 12)):
-        t.px(x, y, "#3b4350")
-    t.rect(5, 7, 10, 10, "#fdfcf8")
-    t.rect(6, 6, 9, 6, "#fdfcf8")
-    t.rect(6, 11, 9, 11, "#fdfcf8")
-    t.rect(7, 7, 7, 9, "#3b4350")
-    t.rect(8, 9, 9, 9, "#d9534f")
+def desk_body(c, x0, x1, mx, top=WOOD, front=WOOD_FRONT):
+    rnd = random.Random(x0 + x1 * 3)
+    c.rect(x0, 21, x1, 32, top)
+    c.hline(x0, x1, 21, dim(top, .08))
+    for _ in range((x1 - x0) // 5):
+        gx, gy = rnd.randrange(x0 + 1, x1 - 4), rnd.randrange(23, 31)
+        c.hline(gx, gx + rnd.randrange(3, 8), gy, dim(top, .07))
+    c.hline(x0, x1, 32, lit(top, .28))
+    c.rect(x0, 33, x1, 43, front)
+    c.hline(x0, x1, 33, dim(front, .2))
+    c.rect(x0 + 13, 37, x1 - 13, 43, WOOD_DARK)
+    c.hline(x0 + 13, x1 - 13, 37, dim(WOOD_DARK, .3))
+    for px0 in (x0 + 1, x1 - 11):
+        c.rect(px0, 34, px0 + 10, 44, front)
+        for y in (38, 41):
+            c.hline(px0 + 1, px0 + 9, y, dim(front, .3))
+        c.hline(px0 + 1, px0 + 9, 35, lit(front, .1))
+        c.rect(px0 + 4, 36, px0 + 6, 36, "#e8c27a")
+        c.rect(px0 + 4, 39, px0 + 6, 39, "#e8c27a")
+    c.rect(x0 + 1, 45, x0 + 3, 46, WOOD_DARK)
+    c.rect(x1 - 3, 45, x1 - 1, 46, WOOD_DARK)
 
 
-def poster(t):
-    t.rect(4, 4, 11, 12, "#3b4350")
-    t.rect(5, 5, 10, 11, "#f2c14e")
-    t.rect(6, 6, 9, 8, "#4f8fc9")
-    t.rect(6, 10, 9, 10, "#3b4350")
+def monitor(c, mx, screen):
+    c.rect(mx + 6, 5, mx + 25, 20, "#2c3340")
+    c.hline(mx + 6, mx + 25, 5, "#454e5e")
+    c.rect(mx + 14, 21, mx + 17, 24, "#3a4250")
+    c.rect(mx + 10, 25, mx + 21, 26, "#3a4250")
+    c.hline(mx + 10, mx + 21, 25, "#566072")
+    screen(c, mx + 8, 7, mx + 23, 18)
 
 
-def entrance():
-    t = wall_face()
-    t.rect(0, 3, 15, 15, "#7d8792")
-    t.rect(1, 4, 14, 15, "#bfe0f3")
-    t.rect(2, 5, 5, 8, "#e4f3fb")
-    t.rect(7, 4, 8, 15, "#7d8792")
-    return t
+def screen_idle(c, x0, y0, x1, y1):
+    for y in range(y0, y1 + 1):
+        c.hline(x0, x1, y, mix("#4d6f8f", "#7fa3c0", (y - y0) / (y1 - y0)))
+    c.hline(x0, x1, y0, "#cfe0ee")
+    c.rect(x0 + 2, y0 + 3, x0 + 7, y0 + 6, "#dbe8f2")
+    c.hline(x0 + 9, x1 - 2, y0 + 4, "#a9c3d8")
+    c.hline(x0 + 9, x1 - 4, y0 + 6, "#a9c3d8")
+    c.hline(x0 + 2, x1 - 3, y0 + 9, "#a9c3d8")
 
 
-def boss_door(open_):
-    t = wall_face()
-    t.rect(0, 3, 15, 15, "#5a2f2b")
-    if open_:
-        t.rect(1, 4, 14, 15, "#d3cdc4")
-        t.rect(1, 13, 14, 15, "#bfb8ad")
-        t.rect(6, 3, 9, 3, "#6cc070")
-    else:
-        t.rect(1, 4, 14, 15, "#8a3b33")
-        t.rect(7, 4, 8, 15, "#5a2f2b")
-        t.rect(3, 9, 4, 10, "#f2c14e")
-        t.rect(11, 9, 12, 10, "#f2c14e")
-        t.rect(6, 1, 9, 2, "#d9534f")
-    return t
+def screen_quiz(c, x0, y0, x1, y1):
+    for y in range(y0, y1 + 1):
+        c.hline(x0, x1, y, mix("#2f7fd0", "#59b0f0", (y - y0) / (y1 - y0)))
+    c.rect(x0 + 2, y0 + 2, x1 - 2, y1 - 2, "#f6fbff")
+    q = [".##.", "#..#", "..#.", ".#..", "....", ".#.."]
+    for dy, row in enumerate(q):
+        for dx, ch in enumerate(row):
+            if ch == "#":
+                c.px(x0 + 6 + dx, y0 + 3 + dy, "#e3a21a")
+    c.hline(x0 + 3, x0 + 4, y1 - 3, "#59b0f0")
+    c.hline(x1 - 4, x1 - 3, y1 - 3, "#59b0f0")
 
 
-# ---------------------------------------------------------------- props (transparent, outlined)
-
-def desk(t, top="#c49a6c", front="#9c7650"):
-    t.rect(1, 6, 14, 10, top)
-    t.rect(1, 6, 14, 6, "#d6b083")
-    t.rect(1, 11, 14, 12, front)
-    t.rect(2, 13, 3, 15, front)
-    t.rect(12, 13, 13, 15, front)
+def screen_done(c, x0, y0, x1, y1):
+    for y in range(y0, y1 + 1):
+        c.hline(x0, x1, y, mix("#2f8a48", "#5cc479", (y - y0) / (y1 - y0)))
+    for dx, dy in ((0, 0), (1, 1), (2, 2), (3, 1), (4, 0), (5, -1), (6, -2), (7, -3)):
+        c.rect(x0 + 4 + dx, y0 + 7 + dy, x0 + 4 + dx, y0 + 8 + dy, "#f0fff2")
 
 
-def monitor(t, screen, glow, x0=4):
-    t.rect(x0, 1, x0 + 7, 7, "#2b3038")
-    t.rect(x0 + 1, 2, x0 + 6, 6, screen)
-    t.rect(x0 + 1, 2, x0 + 3, 3, glow)
-    t.rect(x0 + 3, 8, x0 + 4, 8, "#2b3038")
+def keyboard(c, mx):
+    c.rect(mx + 7, 27, mx + 22, 30, "#3d4552")
+    c.hline(mx + 7, mx + 22, 27, "#5a6474")
+    for x in range(mx + 8, mx + 22, 2):
+        c.px(x, 28, "#8a94a4")
+        c.px(x + 1, 29, "#8a94a4")
+    c.rect(mx + 25, 28, mx + 26, 30, "#d9dde2")
 
 
-def prop_desk():
-    t = Tile()
-    desk(t)
-    t.rect(9, 7, 12, 8, "#f3f1ea")  # papers
-    return t.outline()
+def deco_papers(c, mx):
+    c.rect(mx + 4, 24, mx + 14, 30, "#f6f1e4")
+    c.rect(mx + 5, 23, mx + 15, 29, "#fffdf6")
+    for y in (25, 27):
+        c.hline(mx + 7, mx + 13, y, "#b9b2a4")
+    c.rect(mx + 22, 23, mx + 25, 28, "#d9534f")
+    c.hline(mx + 22, mx + 25, 23, lit("#d9534f", .3))
+    c.rect(mx + 26, 24, mx + 26, 26, "#d9534f")
+    c.rect(mx + 17, 29, mx + 21, 29, "#f2c14e")
 
 
-def prop_desk_pc():
-    t = Tile()
-    desk(t)
-    monitor(t, "#3a4f63", "#5f7a94")
-    t.rect(5, 9, 10, 9, "#4a515c")
-    return t.outline()
+def deco_lamp(c, mx):
+    for i, col in enumerate(("#4f7fb5", "#6cb466", "#e98a4f")):
+        c.rect(mx + 3, 28 - i * 2, mx + 13, 29 - i * 2, col)
+        c.hline(mx + 3, mx + 13, 28 - i * 2, lit(col, .25))
+    c.rect(mx + 20, 28, mx + 26, 29, "#3a3a3a")
+    c.vline(mx + 23, 14, 27, "#c8773a")
+    c.vline(mx + 24, 14, 27, dim("#c8773a", .2))
+    c.rect(mx + 18, 10, mx + 26, 14, "#d0803f")
+    c.hline(mx + 18, mx + 26, 10, lit("#d0803f", .3))
+    c.rect(mx + 19, 15, mx + 25, 15, "#fff1b8")
 
 
-def prop_pc(done):
-    t = Tile()
-    desk(t)
-    if done:
-        monitor(t, "#3f8f4d", "#8fd89b")
-        for x, y in ((6, 5), (7, 6), (8, 5), (9, 4), (10, 3)):
-            t.px(x - 1, y, "#e8ffe8")
-    else:
-        monitor(t, "#2f73b5", "#8cc4ec")
-        t.rect(13, 1, 14, 4, "#f2c14e")  # "use me" light
-    t.rect(5, 9, 10, 9, "#4a515c")
-    return t.outline()
+def prop_desk(j, deco):
+    def draw(c, x0, x1, mx):
+        desk_body(c, x0, x1, mx)
+        deco(c, mx)
+    return joined(j, draw)
 
 
-def prop_boss():
-    t = Tile()
-    desk(t, "#6b5a7a", "#4f4259")
-    t.rect(1, 0, 14, 9, "#22262c")
-    t.rect(2, 1, 13, 8, "#a8423c")
-    t.rect(4, 3, 5, 4, "#ffd2c8")
-    t.rect(10, 3, 11, 4, "#ffd2c8")
-    t.rect(5, 6, 10, 6, "#ffd2c8")
-    return t.outline()
+def deco_pc(screen):
+    def draw(c, mx):
+        monitor(c, mx, screen)
+        keyboard(c, mx)
+    return draw
 
 
-def prop_table():
-    t = Tile()
-    t.rect(1, 5, 14, 10, "#f1f1ee")
-    t.rect(1, 5, 14, 5, "#ffffff")
-    t.rect(1, 11, 14, 12, "#c9c9c4")
-    t.rect(7, 13, 8, 15, "#9a9a94")
-    t.rect(5, 15, 10, 15, "#9a9a94")
-    return t.outline()
+def deco_quiz_pc(c, mx):
+    deco_pc(screen_quiz)(c, mx)
+    c.rect(mx + 24, 6, mx + 27, 9, "#f7d154")
+
+
+def deco_boss(c, mx):
+    c.rect(mx + 1, 1, mx + 30, 22, "#22262c")
+    c.hline(mx + 1, mx + 30, 1, "#3a3f49")
+    for y in range(3, 21):
+        c.hline(mx + 3, mx + 28, y, mix("#7a1f1f", "#d24a3f", (y - 3) / 17))
+    for dx, dy in ((0, 0), (1, 1), (2, 1), (3, 2)):
+        c.px(mx + 7 + dx, 7 + dy, "#ffd2c8")
+        c.px(mx + 24 - dx, 7 + dy, "#ffd2c8")
+    c.rect(mx + 9, 10, mx + 11, 12, "#ffd2c8")
+    c.rect(mx + 20, 10, mx + 22, 12, "#ffd2c8")
+    c.rect(mx + 9, 15, mx + 22, 17, "#ffd2c8")
+    for x in range(mx + 10, mx + 22, 3):
+        c.vline(x, 15, 17, "#7a1f1f")
+    c.rect(mx + 13, 23, mx + 18, 26, "#3a3f49")
+    keyboard(c, mx)
+
+
+def prop_table(j):
+    top, front = "#d8a76c", "#a8743f"
+
+    def draw(c, x0, x1, mx):
+        c.rect(x0, 24, x1, 35, top)
+        c.hline(x0, x1, 24, dim(top, .06))
+        c.hline(x0, x1, 35, lit(top, .3))
+        c.rect(x0, 36, x1, 38, front)
+        for lx in (x0 + 1, x1 - 3):
+            c.rect(lx, 39, lx + 2, 46, dim(front, .15))
+        c.rect(mx + 6, 27, mx + 25, 32, "#fffaf0")
+        c.vline(mx + 15, 27, 32, "#d8cfbd")
+        c.vline(mx + 16, 27, 32, "#c4b9a5")
+        for y in (28, 30):
+            c.hline(mx + 8, mx + 13, y, "#b9b2a4")
+            c.hline(mx + 18, mx + 23, y, "#b9b2a4")
+    return joined(j, draw)
 
 
 def prop_coffee():
-    t = Tile()
-    t.rect(2, 8, 13, 11, "#a87f58")
-    t.rect(2, 8, 13, 8, "#c49a6c")
-    t.rect(2, 12, 13, 13, "#7d5d3f")
-    t.rect(5, 9, 6, 10, "#f3f1ea")
-    t.rect(9, 9, 10, 10, "#d9534f")
-    return t.outline()
+    c = Canvas(T, PH)
+    c.rect(3, 30, 28, 37, "#8f5e3a")
+    c.hline(3, 28, 30, dim("#8f5e3a", .1))
+    c.hline(3, 28, 37, lit("#8f5e3a", .3))
+    c.rect(3, 38, 28, 40, "#6a4128")
+    c.rect(4, 41, 6, 44, "#4f3020")
+    c.rect(25, 41, 27, 44, "#4f3020")
+    c.rect(7, 32, 14, 35, "#e8e2d4")
+    c.hline(7, 14, 32, "#4f8fc9")
+    c.ellipse(20, 33, 2, 1.5, "#f4f1ea")
+    c.px(20, 33, "#7a4a2a")
+    c.ellipse(24, 34, 1.6, 1.2, "#d9534f")
+    c.outline()
+    c.shadow(16, 45, 13, 2.5)
+    return c
 
 
-def prop_chair(color, shade):
-    t = Tile()
-    t.rect(4, 2, 11, 8, color)
-    t.rect(4, 2, 11, 2, "#ffffff")
-    t.rect(4, 3, 11, 3, color)
-    t.rect(3, 9, 12, 11, shade)
-    t.rect(3, 9, 12, 9, color)
-    t.rect(4, 12, 4, 15, "#4a515c")
-    t.rect(11, 12, 11, 15, "#4a515c")
-    return t.outline()
+def office_chair(color):
+    c = Canvas(T, PH)
+    c.rect(7, 30, 24, 34, dim(color, .25))
+    c.rect(9, 13, 22, 30, color)
+    c.rect(10, 12, 21, 12, color)
+    c.vline(10, 14, 28, lit(color, .2))
+    c.vline(21, 14, 29, dim(color, .2))
+    c.hline(10, 21, 13, lit(color, .3))
+    c.rect(12, 17, 19, 25, lit(color, .08))
+    c.rect(14, 35, 17, 39, "#3a3f49")
+    c.rect(8, 40, 23, 41, "#2f343d")
+    for x in (8, 15, 22):
+        c.rect(x, 42, x + 1, 43, "#1f232a")
+    c.outline()
+    c.shadow(16, 44, 9, 2)
+    return c
 
 
-def prop_shelf():
-    t = Tile()
-    t.rect(1, 0, 14, 15, "#8a6443")
-    t.rect(2, 1, 13, 6, "#5a3f29")
-    t.rect(2, 8, 13, 13, "#5a3f29")
-    books = ["#4f8fc9", "#f2c14e", "#6cc070", "#d9534f", "#9b6fc9", "#e98a4f"]
-    for i, x in enumerate(range(2, 13, 2)):
-        t.rect(x, 2 + i % 2, x + 1, 6, books[i % 6])
-        t.rect(x, 9 + (i + 1) % 2, x + 1, 13, books[(i + 3) % 6])
-    t.rect(1, 14, 14, 15, "#6e4f35")
-    return t.outline()
+def armchair(color):
+    c = Canvas(T, PH)
+    c.rect(6, 14, 25, 30, color)
+    c.hline(6, 25, 14, lit(color, .3))
+    c.rect(8, 16, 23, 27, lit(color, .06))
+    for x0 in (3, 23):
+        c.rect(x0, 22, x0 + 5, 39, dim(color, .12))
+        c.hline(x0, x0 + 5, 22, lit(color, .25))
+    c.rect(9, 28, 22, 34, lit(color, .14))
+    c.hline(9, 22, 28, lit(color, .3))
+    c.rect(9, 35, 22, 39, dim(color, .2))
+    c.rect(4, 40, 6, 42, WOOD_DARK)
+    c.rect(25, 40, 27, 42, WOOD_DARK)
+    c.outline()
+    c.shadow(16, 44, 13, 2)
+    return c
 
 
-def prop_plant():
-    t = Tile()
-    t.rect(5, 11, 10, 15, "#c97c4e")
-    t.rect(5, 11, 10, 11, "#e09a6c")
-    leaves = [(7, 1), (4, 3), (10, 3), (2, 6), (12, 6), (5, 6), (9, 5), (7, 4), (3, 9), (11, 9), (6, 8), (9, 8)]
-    for x, y in leaves:
-        t.rect(x, y, x + 2, y + 2, "#3f8a4a")
-    for x, y in ((7, 2), (5, 5), (10, 4), (8, 7), (4, 8), (11, 7)):
-        t.rect(x, y, x + 1, y + 1, "#6cb466")
-    return t.outline()
+def prop_bench(j, color="#5d9a6a"):
+    def draw(c, x0, x1, mx):
+        c.rect(x0, 27, x1, 33, lit(color, .1))
+        c.hline(x0, x1, 27, lit(color, .3))
+        for x in range(mx + 8, mx + T, 16):
+            if x0 + 2 < x < x1 - 2:
+                c.px(x, 30, dim(color, .2))
+        c.rect(x0, 34, x1, 38, dim(color, .2))
+        c.rect(x0 + 2, 39, x0 + 3, 45, "#5a616c")
+        c.rect(x1 - 3, 39, x1 - 2, 45, "#5a616c")
+    c = joined(j, draw)
+    c.shadow(16, 45, 15, 2)
+    return c
+
+
+BOOKS = ("#4f7fb5", "#e3b341", "#5fa060", "#c9544b", "#8d6bb5", "#e98a4f", "#3f8f8a", "#d8cbb0", "#6a4a8a")
+
+
+def prop_shelf(j, n):
+    frame_c = "#8a5a34"
+
+    def draw(c, x0, x1, mx):
+        rnd = random.Random(n * 31 + 7)
+        c.rect(x0, 2, x1, 46, frame_c)
+        c.rect(x0, 2, x1, 5, lit(frame_c, .25))
+        c.hline(x0, x1, 2, lit(frame_c, .4))
+        for sy in (8, 21, 34):
+            c.rect(mx + 2, sy, mx + 29, sy + 9, "#3e2618")
+            c.hline(mx + 2, mx + 29, sy, dim("#3e2618", .3))
+            x = mx + 3
+            while x < mx + 28:
+                if rnd.random() < .1:
+                    x += 3
+                    continue
+                w = rnd.choice((2, 2, 3))
+                if x + w > mx + 29:
+                    break
+                hgt = rnd.randrange(6, 10)
+                col = rnd.choice(BOOKS)
+                c.rect(x, sy + 10 - hgt, x + w - 1, sy + 9, col)
+                c.hline(x, x + w - 1, sy + 10 - hgt, lit(col, .3))
+                c.hline(x, x + w - 1, sy + 6, lit(col, .2))
+                c.vline(x + w - 1, sy + 11 - hgt, sy + 9, dim(col, .2))
+                x += w
+            c.rect(mx + 1, sy + 10, mx + 30, sy + 11, lit(frame_c, .1))
+        c.rect(mx + 0, 6, mx + 1, 46, dim(frame_c, .1))
+        c.rect(mx + 30, 6, mx + 31, 46, dim(frame_c, .25))
+        c.rect(x0, 45, x1, 46, dim(frame_c, .35))
+    c = joined(j, draw)
+    c.shadow(16, 46, 15, 1.6, 60)
+    return c
+
+
+def foliage(c, blobs, dark="#3b6e2f", mid="#5c9a3a", light="#8cc152"):
+    for cx, cy, r in blobs:
+        c.ellipse(cx, cy + 1, r, r * .9, dark)
+    for cx, cy, r in blobs:
+        c.ellipse(cx - .5, cy - .5, r - 1.2, r * .9 - 1.2, mid)
+    rnd = random.Random(len(blobs))
+    for cx, cy, r in blobs:
+        c.ellipse(cx - r * .35, cy - r * .4, r * .45, r * .35, light)
+        for _ in range(4):
+            c.px(int(cx + rnd.uniform(-r, r) * .7), int(cy + rnd.uniform(-r, r) * .7), dim(mid, .25))
+
+
+def plant_pot(c, top=34):
+    pot = "#b8643a"
+    c.rect(9, top, 22, top + 2, lit(pot, .15))
+    c.hline(9, 22, top, lit(pot, .35))
+    for i, y in enumerate(range(top + 3, 46)):
+        inset = i // 4
+        c.hline(10 + inset, 21 - inset, y, pot)
+        c.px(11 + inset, y, lit(pot, .2))
+        c.px(20 - inset, y, dim(pot, .2))
+
+
+def prop_plant(variant):
+    c = Canvas(T, PH)
+    if variant == 0:
+        plant_pot(c)
+        foliage(c, [(16, 14, 8), (9, 21, 6.5), (23, 21, 6.5), (16, 26, 7), (11, 11, 5), (21, 11, 5)])
+    else:
+        plant_pot(c, 36)
+        leaves = [(16, 6, 3, 9), (10, 12, 3, 8), (22, 12, 3, 8), (6, 21, 3, 7), (26, 21, 3, 7), (13, 22, 3, 9),
+                  (19, 22, 3, 9)]
+        for cx, cy, rx, ry in leaves:
+            c.ellipse(cx, cy, rx, ry, "#2f6b3a")
+        for cx, cy, rx, ry in leaves:
+            c.ellipse(cx - .5, cy - .5, rx - 1, ry - 1, "#4f9a4f")
+            c.vline(cx, cy - ry + 3, cy + ry - 2, "#7cc46e")
+        c.vline(16, 26, 35, "#3b6e2f")
+    c.outline()
+    c.shadow(16, 46, 8, 1.6)
+    return c
 
 
 def prop_vending():
-    t = Tile()
-    t.rect(2, 0, 13, 15, "#c9423b")
-    t.rect(3, 1, 9, 12, "#2b3038")
-    for y in (2, 5, 8):
-        for x, c in ((4, "#f2c14e"), (6, "#6cc070"), (8, "#4f8fc9")):
-            t.rect(x, y, x, y + 1, c)
-    t.rect(10, 2, 12, 4, "#e8e8e8")
-    t.rect(3, 13, 9, 14, "#1d2026")
-    return t.outline()
+    c = Canvas(T, PH)
+    body = "#c23b34"
+    c.rect(4, 0, 27, 46, body)
+    c.rect(4, 0, 27, 3, lit(body, .3))
+    c.vline(4, 4, 46, lit(body, .15))
+    c.vline(27, 4, 46, dim(body, .25))
+    c.rect(7, 6, 20, 33, "#252b36")
+    for row, y in enumerate((8, 15, 22, 29)):
+        c.hline(7, 20, y + 4, "#566072")
+        for i, x in enumerate(range(8, 20, 3)):
+            col = BOOKS[(row * 4 + i) % len(BOOKS)]
+            c.rect(x, y, x + 1, y + 3, col)
+            c.px(x, y, lit(col, .4))
+    for i in range(6):
+        c.px(9 + i, 7 + i * 2, "#5d6b80")
+    c.rect(22, 7, 25, 12, "#1f232a")
+    c.rect(23, 8, 24, 9, "#7fd18b")
+    for y in (15, 18, 21):
+        c.rect(22, y, 25, y + 1, "#e8e8e8")
+    c.rect(23, 25, 24, 28, "#2a2a2a")
+    c.rect(7, 37, 20, 41, "#14171d")
+    c.hline(7, 20, 37, "#3a404c")
+    c.rect(8, 43, 23, 44, lit(body, .2))
+    c.outline()
+    c.shadow(16, 46, 13, 2)
+    return c
 
 
 def prop_water():
-    t = Tile()
-    t.rect(5, 0, 10, 5, "#7fc1ec")
-    t.rect(6, 1, 7, 3, "#c9e8f8")
-    t.rect(4, 6, 11, 15, "#eef0f2")
-    t.rect(4, 6, 11, 6, "#ffffff")
-    t.rect(6, 9, 6, 9, "#4f8fc9")
-    t.rect(9, 9, 9, 9, "#d9534f")
-    t.rect(5, 11, 10, 11, "#b9bec4")
-    return t.outline()
+    c = Canvas(T, PH)
+    c.rect(11, 2, 20, 19, "#8fcfee")
+    c.rect(13, 0, 18, 2, "#4f8fc9")
+    c.vline(12, 4, 17, "#d4efff")
+    c.vline(13, 5, 9, "#ffffff")
+    c.hline(11, 20, 10, "#6fb6dc")
+    c.rect(8, 20, 23, 45, "#eef0f2")
+    c.rect(8, 20, 23, 22, "#ffffff")
+    c.vline(23, 23, 45, "#c9ced4")
+    c.rect(10, 26, 21, 33, "#d6dbe0")
+    c.rect(12, 27, 13, 29, "#4f8fc9")
+    c.rect(18, 27, 19, 29, "#d9534f")
+    c.rect(11, 32, 20, 33, "#9aa3ad")
+    c.outline()
+    c.shadow(16, 46, 9, 1.8)
+    return c
 
 
-def prop_counter():
-    t = Tile()
-    t.rect(0, 4, 15, 7, "#f4f4f1")
-    t.rect(0, 4, 15, 4, "#ffffff")
-    t.rect(0, 8, 15, 15, "#3f8f8a")
-    t.rect(0, 8, 15, 8, "#2f6f6b")
-    for x in (3, 8, 13):
-        t.rect(x, 10, x, 14, "#357b77")
-    return t.outline()
+def prop_counter(j):
+    top, front = "#f3ede1", "#9b643a"
+
+    def draw(c, x0, x1, mx):
+        c.rect(x0, 16, x1, 23, top)
+        c.hline(x0, x1, 16, dim(top, .08))
+        c.hline(x0, x1, 23, lit(top, .3))
+        c.rect(x0, 24, x1, 45, front)
+        c.hline(x0, x1, 24, dim(front, .3))
+        for x in range(mx + 3, mx + T, 10):
+            if x0 + 2 <= x <= x1 - 8:
+                c.rect(x, 27, x + 6, 42, lit(front, .08))
+                c.vline(x + 6, 27, 42, dim(front, .22))
+                c.hline(x, x + 6, 42, dim(front, .22))
+        c.rect(x0, 31, x1, 32, "#3f8f8a")
+        c.hline(x0, x1, 46, dim(front, .4))
+        c.rect(mx + 9, 18, mx + 15, 21, "#fffdf6")
+        c.rect(mx + 20, 18, mx + 22, 20, "#e3b341")
+    return joined(j, draw)
 
 
-def prop_sofa():
-    t = Tile()
-    t.rect(1, 3, 14, 8, "#4f7fb5")
-    t.rect(1, 3, 14, 3, "#7aa6d6")
-    t.rect(0, 6, 1, 13, "#3f6a99")
-    t.rect(14, 6, 15, 13, "#3f6a99")
-    t.rect(2, 9, 13, 12, "#5f8fc5")
-    t.rect(2, 13, 13, 13, "#3f6a99")
-    return t.outline()
+def prop_sofa(j, color="#4f7fa8"):
+    def draw(c, x0, x1, mx):
+        c.rect(x0, 14, x1, 29, color)
+        c.hline(x0, x1, 14, lit(color, .3))
+        c.rect(x0, 28, x1, 36, lit(color, .14))
+        c.hline(x0, x1, 28, lit(color, .32))
+        c.vline(mx + 15, 16, 26, dim(color, .15))
+        c.vline(mx + 16, 29, 35, dim(color, .15))
+        c.rect(x0, 37, x1, 41, dim(color, .22))
+        for ax in (x0, x1 - 5):
+            c.rect(ax, 20, ax + 5, 41, dim(color, .1))
+            c.hline(ax, ax + 5, 20, lit(color, .25))
+        c.rect(x0 + 2, 42, x0 + 4, 44, WOOD_DARK)
+        c.rect(x1 - 4, 42, x1 - 2, 44, WOOD_DARK)
+    c = joined(j, draw)
+    c.shadow(16, 45, 15, 2)
+    return c
 
 
-def prop_rack():
-    t = Tile()
-    t.rect(2, 0, 13, 15, "#2b3038")
-    for y in range(1, 15, 3):
-        t.rect(3, y, 12, y + 1, "#3e4550")
-        t.px(4, y, "#6cc070")
-        t.px(6, y, "#f2c14e" if y % 2 else "#6cc070")
-        t.px(11, y + 1, "#4f8fc9")
-    return t.outline()
+def prop_rack(j):
+    body = "#2a2f38"
+
+    def draw(c, x0, x1, mx):
+        rnd = random.Random(x0 * 13 + x1)
+        c.rect(x0, 0, x1, 46, body)
+        c.rect(x0, 0, x1, 4, "#4a5260")
+        c.hline(x0, x1, 0, "#626c7c")
+        c.rect(mx, 5, mx + 1, 46, "#1c2027")
+        c.rect(mx + 30, 5, mx + 31, 46, "#1c2027")
+        for y in range(7, 44, 5):
+            c.rect(mx + 3, y, mx + 28, y + 3, "#3a414d")
+            c.hline(mx + 3, mx + 28, y, "#4d5565")
+            for x in range(mx + 14, mx + 27, 2):
+                c.px(x, y + 2, "#262b33")
+            for i in range(3):
+                c.px(mx + 5 + i * 2, y + 1, rnd.choice(("#6cc070", "#6cc070", "#f2c14e", "#4f9fe0", "#2c323b")))
+    c = joined(j, draw)
+    c.shadow(16, 46, 15, 1.6)
+    return c
 
 
 def prop_locker():
-    t = Tile()
-    t.rect(1, 0, 14, 15, "#7d93a8")
-    t.rect(7, 0, 8, 15, "#5d7387")
-    for x in (3, 10):
-        for y in (2, 4, 6):
-            t.rect(x, y, x + 2, y, "#5d7387")
-        t.rect(x + 2, 9, x + 2, 10, "#e3e7ea")
-    return t.outline()
+    c = Canvas(T, PH)
+    body = "#6f8aa3"
+    c.rect(3, 2, 28, 46, body)
+    c.rect(3, 2, 28, 5, lit(body, .3))
+    for x0 in (4, 16):
+        c.rect(x0, 7, x0 + 11, 45, lit(body, .05))
+        c.vline(x0 + 11, 7, 45, dim(body, .3))
+        for y in (10, 12, 14):
+            c.hline(x0 + 2, x0 + 9, y, dim(body, .35))
+        c.rect(x0 + 8, 24, x0 + 9, 28, "#dfe4e8")
+        c.rect(x0 + 3, 18, x0 + 6, 19, "#f3efe4")
+    c.outline()
+    c.shadow(16, 46, 13, 1.8)
+    return c
 
 
 def prop_printer():
-    t = Tile()
-    t.rect(1, 6, 14, 14, "#b9bec4")
-    t.rect(1, 6, 14, 6, "#dfe2e5")
-    t.rect(4, 2, 11, 6, "#ffffff")
-    t.rect(3, 9, 12, 10, "#4a515c")
-    t.px(12, 12, "#6cc070")
-    return t.outline()
+    c = Canvas(T, PH)
+    body = "#d5d9de"
+    c.rect(3, 24, 28, 43, body)
+    c.rect(3, 18, 28, 24, lit(body, .35))
+    c.rect(3, 18, 28, 19, dim(body, .1))
+    c.rect(5, 20, 22, 23, "#8d949e")
+    c.rect(23, 20, 27, 23, "#3a404c")
+    c.px(24, 21, "#6cc070")
+    c.px(26, 21, "#f2c14e")
+    c.rect(6, 28, 25, 30, "#2f343d")
+    c.rect(8, 27, 23, 29, "#ffffff")
+    c.hline(3, 28, 33, dim(body, .2))
+    c.hline(3, 28, 38, dim(body, .2))
+    c.rect(13, 35, 18, 36, dim(body, .35))
+    c.rect(13, 40, 18, 41, dim(body, .35))
+    c.rect(4, 44, 27, 45, "#3a404c")
+    c.outline()
+    c.shadow(16, 46, 13, 1.8)
+    return c
 
 
 def prop_bin():
-    t = Tile()
-    t.rect(5, 7, 10, 15, "#7d8792")
-    t.rect(4, 6, 11, 7, "#5d6670")
-    t.rect(6, 9, 6, 13, "#6a737d")
-    t.rect(9, 9, 9, 13, "#6a737d")
-    return t.outline()
+    c = Canvas(T, PH)
+    for i, y in enumerate(range(33, 46)):
+        inset = i // 5
+        c.hline(10 + inset, 21 - inset, y, "#7d8792")
+        if y % 2:
+            for x in range(11 + inset, 21 - inset, 2):
+                c.px(x, y, "#6a737d")
+    c.rect(9, 31, 22, 33, "#9aa3ad")
+    c.ellipse(16, 31, 6, 1.6, "#4a515c")
+    c.ellipse(13, 30, 2.4, 1.8, "#f6f1e4")
+    c.ellipse(18, 30.5, 2, 1.5, "#ffffff")
+    c.outline()
+    c.shadow(16, 46, 7, 1.5)
+    return c
 
 
 # ---------------------------------------------------------------- characters
 
-BODY = [
-    "................",
-    "......hhhh......",
-    ".....hhhhhh.....",
-    ".....hssssh.....",
-    ".....gggsgg.....",
-    ".....ssssss.....",
-    "......ssss......",
-    "....wwwbbwww....",
-    "...wwwwbbwwww...",
-    "...wswwbbwwsw...",
-    "...wsvwwwwvsw...",
-    "....wwwwwwww....",
-    "....wwwwwwww....",
-    ".....pp..pp.....",
-    ".....pp..pp.....",
-    ".....kk..kk.....",
-]
-STRIDE = BODY[:13] + [".....pp..pp.....", "....pp....pp....", "...kk......kk..."]
-BOB = BODY[1:] + ["................"]
-NO_GLASSES = [row.replace("g", "s") for row in BODY]
-
-PLAYER_COLORS = {"h": "#3a2a22", "s": "#f1c7a5", "g": "#2b2b2b", "w": "#f2f2f2",
-                 "v": "#cfd6dc", "b": "#5fa8d3", "p": "#3c4652", "k": "#222222"}
-NPCS = [
+PLAYER = {"skin": "#f1c7a5", "hair": "#4a2e22", "style": "short", "glasses": True,
+          "shirt": "#f4f4f1", "inner": "#a9d3ee", "tie": "#3f7fc4", "pants": "#3c4652", "shoes": "#2a2224",
+          "coat": True}
+NPC_LOOKS = [
     # receptionist, librarian, student, IT staff
-    (NO_GLASSES, {"h": "#c8602b", "s": "#f3cfb0", "w": "#3f8f8a", "v": "#2f6f6b", "b": "#f4f4f1", "p": "#2f3540", "k": "#222222"}),
-    (BODY, {"h": "#b9bcc2", "s": "#eec5a3", "g": "#4a3b2b", "w": "#8d6bb5", "v": "#6e5296", "b": "#f4f4f1", "p": "#4a3b2b", "k": "#222222"}),
-    (NO_GLASSES, {"h": "#1f1c1a", "s": "#d9a57e", "w": "#4f7fb5", "v": "#3f6a99", "b": "#f2c14e", "p": "#3c4652", "k": "#f4f4f1"}),
-    (BODY, {"h": "#2b2b2b", "s": "#c98f68", "g": "#2b2b2b", "w": "#3e4550", "v": "#2b3038", "b": "#6cc070", "p": "#2b3038", "k": "#222222"}),
+    {"skin": "#f3cfb0", "hair": "#c8602b", "style": "bun", "shirt": "#3f8f8a", "inner": "#f4f4f1",
+     "pants": "#2f3540", "shoes": "#2a2224", "scarf": "#f2c14e"},
+    {"skin": "#eec5a3", "hair": "#b9bcc2", "style": "short", "glasses": True, "shirt": "#8d6bb5",
+     "inner": "#f4f4f1", "pants": "#4a3b2b", "shoes": "#2a2224"},
+    {"skin": "#d9a57e", "hair": "#2a201c", "style": "spiky", "shirt": "#4f7fb5", "inner": "#4f7fb5",
+     "pants": "#3c4652", "shoes": "#f4f4f1", "straps": "#c9544b"},
+    {"skin": "#c98f68", "hair": "#1f1c1a", "style": "long", "glasses": True, "shirt": "#3e4550",
+     "inner": "#3e4550", "pants": "#2b3038", "shoes": "#2a2224", "lanyard": "#6cc070"},
 ]
 
 
-def character(rows, colors):
-    t = Tile()
-    for y, row in enumerate(rows):
-        assert len(row) == T, f"row {y} is {len(row)} wide"
-        for x, ch in enumerate(row):
-            if ch in colors:
-                t.px(x, y, colors[ch])
-    return t.outline("#1d2228").img
+def character(look, frame):
+    c = Canvas(T, T)
+    skin, hair, shirt = look["skin"], look["hair"], look["shirt"]
+    bob = -1 if frame else 0
+    # legs and shoes; frame 1 steps with the left foot, frame 2 with the right
+    for side, lx in ((1, 12), (2, 17)):
+        low = frame == side
+        high = frame and not low
+        bottom = 27 + (1 if low else 0) - (1 if high else 0)
+        c.rect(lx, 23, lx + 2, bottom, look["pants"])
+        c.vline(lx + 2, 23, bottom, dim(look["pants"], .2))
+        sx = lx - 1 if side == 1 else lx
+        c.rect(sx, bottom + 1, sx + 3, bottom + 2, look["shoes"])
+        c.hline(sx, sx + 3, bottom + 1, lit(look["shoes"], .25))
+    oy = bob
+    # arms (hands swing with the step)
+    for side, ax in ((1, 8), (2, 22)):
+        swing = (-1 if frame == side else 1 if frame else 0)
+        sleeve = shirt if not look.get("coat") else look["shirt"]
+        c.rect(ax, 16 + oy, ax + 1, 22 + oy + swing, sleeve)
+        c.vline(ax + (1 if side == 2 else 0), 16 + oy, 22 + oy + swing, dim(sleeve, .15))
+        c.rect(ax, 23 + oy + swing, ax + 1, 24 + oy + swing, skin)
+    # torso
+    c.rect(10, 15 + oy, 21, 23 + oy, shirt)
+    c.hline(11, 20, 14 + oy, shirt)
+    c.vline(10, 15 + oy, 23 + oy, lit(shirt, .15))
+    c.rect(20, 15 + oy, 21, 23 + oy, dim(shirt, .15))
+    if look.get("coat"):
+        c.rect(10, 23 + oy, 21, 25 + oy, shirt)
+        c.rect(14, 15 + oy, 17, 22 + oy, look["inner"])
+        c.rect(15, 16 + oy, 16, 21 + oy, look["tie"])
+        c.vline(13, 15 + oy, 25 + oy, dim(shirt, .18))
+        c.vline(18, 15 + oy, 25 + oy, dim(shirt, .18))
+        c.px(12, 20 + oy, "#4f7fb5")
+    else:
+        c.hline(10, 21, 23 + oy, dim(shirt, .25))
+        c.rect(14, 15 + oy, 17, 16 + oy, look["inner"])
+    if look.get("scarf"):
+        c.rect(12, 14 + oy, 19, 15 + oy, look["scarf"])
+        c.rect(17, 16 + oy, 18, 19 + oy, look["scarf"])
+    if look.get("straps"):
+        c.vline(12, 15 + oy, 22 + oy, look["straps"])
+        c.vline(19, 15 + oy, 22 + oy, look["straps"])
+    if look.get("lanyard"):
+        c.vline(14, 15 + oy, 18 + oy, look["lanyard"])
+        c.vline(17, 15 + oy, 18 + oy, look["lanyard"])
+        c.rect(14, 19 + oy, 17, 21 + oy, "#f4f4f1")
+        c.hline(15, 16, 20 + oy, "#4f7fb5")
+    # head
+    c.rect(10, 5 + oy, 21, 12 + oy, skin)
+    c.hline(11, 20, 4 + oy, skin)
+    c.hline(11, 20, 13 + oy, skin)
+    c.hline(12, 19, 14 + oy, dim(skin, .15))
+    c.vline(21, 6 + oy, 12 + oy, dim(skin, .1))
+    # hair
+    style = look["style"]
+    c.hline(12, 19, 2 + oy, hair)
+    c.rect(10, 3 + oy, 21, 6 + oy, hair)
+    c.rect(10, 7 + oy, 11, 9 + oy, hair)
+    c.rect(20, 7 + oy, 21, 9 + oy, hair)
+    c.rect(12, 7 + oy, 15, 7 + oy, hair)
+    c.hline(13, 17, 3 + oy, lit(hair, .25))
+    c.px(14, 4 + oy, lit(hair, .25))
+    if style == "bun":
+        c.ellipse(16, 1.5 + oy, 3.2, 2.4, hair)
+        c.px(15, 0 + oy, lit(hair, .3))
+    elif style == "long":
+        c.rect(9, 6 + oy, 11, 15 + oy, hair)
+        c.rect(20, 6 + oy, 22, 15 + oy, hair)
+    elif style == "spiky":
+        for x in (11, 14, 17, 20):
+            c.rect(x, 1 + oy, x + 1, 2 + oy, hair)
+    # face
+    for ex in (13, 18):
+        c.rect(ex, 9 + oy, ex, 10 + oy, "#2a1f24")
+        c.hline(ex - 1, ex + 1, 8 + oy, dim(hair, .2) if style != "short" or hair != "#b9bcc2" else "#9a9da3")
+    c.px(12, 11 + oy, mix(skin, "#e88a8a", .45))
+    c.px(19, 11 + oy, mix(skin, "#e88a8a", .45))
+    c.hline(15, 16, 12 + oy, dim(skin, .3))
+    if look.get("glasses"):
+        for gx in (11, 16):
+            c.frame(gx, 8 + oy, gx + 4, 11 + oy, "#2a2a30")
+        c.hline(15, 16, 9 + oy, "#2a2a30")
+        c.px(13, 9 + oy, "#2a1f24")
+        c.px(18, 9 + oy, "#2a1f24")
+    c.outline()
+    c.shadow(16, 29.5, 8, 2.2, 75)
+    return c.img
 
 
-def strip(images, size=T):
-    sheet = Image.new("RGBA", (size * len(images), size), (0, 0, 0, 0))
+def strip(images, w=T, h=None):
+    h = h or images[0].height
+    sheet = Image.new("RGBA", (w * len(images), h), (0, 0, 0, 0))
     for i, img in enumerate(images):
-        sheet.paste(img, (i * size, 0))
+        sheet.paste(img, (i * w, 0))
     return sheet
 
 
 # ---------------------------------------------------------------- UI icons
 
-STAR = [".....##.....", ".....##.....", "....####....", "############", ".##########.", "..########..",
-        "...######...", "...######...", "..###..###..", "..##....##..", ".##......##.", "............"]
-HEART = ["............", ".###....###.", "#####..#####", "############", "############", "############",
-         ".##########.", "..########..", "...######...", "....####....", ".....##.....", "............"]
+def icon(points, color):
+    s = 24
+    c = Canvas(s, s)
+    mask = Image.new("L", (s, s), 0)
+    ImageDraw.Draw(mask).polygon(points, fill=255)
+    m = mask.load()
+    for y in range(s):
+        for x in range(s):
+            if m[x, y]:
+                c.px(x, y, color)
+    for y in range(s):
+        for x in range(s):
+            if m[x, y] and (x == 0 or not m[x - 1, y] or y == 0 or not m[x, y - 1]):
+                c.px(x, y, lit(color, .45))
+            elif m[x, y] and (x == s - 1 or not m[x + 1, y] or y == s - 1 or not m[x, y + 1]):
+                c.px(x, y, dim(color, .25))
+    c.outline()
+    return c.img
 
 
-def icon(rows, color):
-    img = Image.new("RGBA", (12, 12), (0, 0, 0, 0))
-    for y, row in enumerate(rows):
-        for x, ch in enumerate(row):
-            if ch == "#":
-                img.putpixel((x, y), rgb(color))
-    solid = {(x, y) for y in range(12) for x in range(12) if img.getpixel((x, y))[3]}
-    for y in range(12):
-        for x in range(12):
-            if (x, y) not in solid and any((x + dx, y + dy) in solid for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1))):
-                img.putpixel((x, y), rgb("#1d2228"))
-    return img
+def star_points():
+    import math
+    pts = []
+    for i in range(10):
+        r = 10.5 if i % 2 == 0 else 4.5
+        a = -math.pi / 2 + i * math.pi / 5
+        pts.append((12 + r * math.cos(a), 12.6 + r * math.sin(a)))
+    return pts
 
+
+def heart_points():
+    import math
+    pts = []
+    for i in range(64):
+        t = i / 64 * 2 * math.pi
+        x = 16 * math.sin(t) ** 3
+        y = 13 * math.cos(t) - 5 * math.cos(2 * t) - 2 * math.cos(3 * t) - math.cos(4 * t)
+        pts.append((12 + x * .62, 11 - y * .62))
+    return pts
+
+
+# ---------------------------------------------------------------- build
 
 def build_tiles():
     tiles = {}
-    for i, (name, (base, alt, line, style)) in enumerate(FLOORS.items()):
-        tiles[f"floor_{name}"] = floor_tile(base, line, style, 0)
-        tiles[f"floor_{name}_alt"] = floor_tile(alt, line, style, 1)
-    tiles["floor_door"] = door_floor()
-    tiles["wall_face"] = wall_face()
-    tiles["wall_top"] = wall_top()
-    tiles["wall_window"] = decorated(window)
-    tiles["wall_board"] = decorated(board)
-    tiles["wall_tv"] = decorated(tv)
-    tiles["wall_clock"] = decorated(clock)
-    tiles["wall_poster"] = decorated(poster)
-    tiles["entrance"] = entrance()
-    tiles["boss_door"] = boss_door(False)
-    tiles["boss_door_open"] = boss_door(True)
-    tiles["desk"] = prop_desk()
-    tiles["desk_pc"] = prop_desk_pc()
-    tiles["pc"] = prop_pc(False)
-    tiles["pc_done"] = prop_pc(True)
-    tiles["boss"] = prop_boss()
-    tiles["table"] = prop_table()
-    tiles["coffee"] = prop_coffee()
-    tiles["chair_blue"] = prop_chair("#4f7fb5", "#3f6a99")
-    tiles["chair_green"] = prop_chair("#5fa060", "#4a8450")
-    tiles["chair_red"] = prop_chair("#c9544b", "#a6433c")
-    tiles["shelf"] = prop_shelf()
-    tiles["plant"] = prop_plant()
-    tiles["vending"] = prop_vending()
-    tiles["water"] = prop_water()
-    tiles["counter"] = prop_counter()
-    tiles["sofa"] = prop_sofa()
-    tiles["rack"] = prop_rack()
-    tiles["locker"] = prop_locker()
-    tiles["printer"] = prop_printer()
-    tiles["bin"] = prop_bin()
+    for name, (style, base) in FLOORS.items():
+        for v in range(FLOOR_VARIANTS):
+            tiles["floor_%s_%d" % (name, v)] = style(base, sum(map(ord, name)) + v * 101)
+    tiles["floor_door_0"] = floor_door()
+    for m in range(1, 8):
+        tiles["shade_%d" % m] = shade(m)
 
-    names = list(tiles)
-    strip([tiles[n].img for n in names]).save(OUT / "tiles.png")
-    (OUT / "tiles.json").write_text(json.dumps({"tile_size": T, "names": names}, indent=1))
-    return names
+    objects = {}
+    for m in range(16):
+        objects["wall_top_%d" % m] = wall_top(m)
+    for m in range(8):
+        objects["wall_face_%d" % m] = wall_face(m, seed=m)
+    objects["wall_window"] = decorated(deco_window)
+    objects["wall_window_s"] = window_south()
+    objects["wall_tv"] = decorated(deco_tv)
+    objects["wall_clock"] = decorated(deco_clock)
+    objects["wall_poster"] = decorated(deco_poster)
+    for j in JOINS:
+        objects["wall_board_" + j] = wall_strip(j, board_strip)
+        objects["entrance_" + j] = wall_strip(j, entrance_strip)
+        objects["entrance_s_" + j] = wall_strip(j, entrance_south_strip, south=True)
+        objects["boss_door_" + j] = wall_strip(j, boss_strip(False))
+        objects["boss_door_open_" + j] = wall_strip(j, boss_strip(True))
+        objects["desk_" + j] = prop_desk(j, deco_papers)
+        objects["desk_b_" + j] = prop_desk(j, deco_lamp)
+        objects["desk_pc_" + j] = prop_desk(j, deco_pc(screen_idle))
+        objects["pc_" + j] = prop_desk(j, deco_quiz_pc)
+        objects["pc_done_" + j] = prop_desk(j, deco_pc(screen_done))
+        objects["boss_" + j] = prop_desk(j, deco_boss)
+        objects["table_" + j] = prop_table(j)
+        objects["bench_" + j] = prop_bench(j)
+        objects["counter_" + j] = prop_counter(j)
+        objects["sofa_" + j] = prop_sofa(j)
+        objects["rack_" + j] = prop_rack(j)
+        for n in range(3):
+            objects["shelf_%s_%d" % (j, n)] = prop_shelf(j, n)
+    objects["coffee"] = prop_coffee()
+    objects["office_chair"] = office_chair("#3f6f9f")
+    objects["armchair"] = armchair("#3d8b85")
+    objects["plant"] = prop_plant(0)
+    objects["plant_b"] = prop_plant(1)
+    objects["vending"] = prop_vending()
+    objects["water"] = prop_water()
+    objects["locker"] = prop_locker()
+    objects["printer"] = prop_printer()
+    objects["bin"] = prop_bin()
+
+    strip([t.img for t in tiles.values()], T, T).save(OUT / "tiles.png")
+    strip([o.img for o in objects.values()], T, PH).save(OUT / "objects.png")
+    (OUT / "tiles.json").write_text(json.dumps({
+        "tile_size": T,
+        "floor_variants": FLOOR_VARIANTS,
+        "tiles": list(tiles),
+        "object_height": PH,
+        "objects": list(objects),
+    }, indent=1))
+    return len(tiles) + len(objects)
 
 
 def build_characters():
-    strip([character(rows, PLAYER_COLORS) for rows in (BODY, STRIDE, BOB)]).save(OUT / "player.png")
-    strip([character(rows, colors) for rows, colors in NPCS]).save(OUT / "npcs.png")
+    strip([character(PLAYER, f) for f in range(3)]).save(OUT / "player.png")
+    strip([character(look, 0) for look in NPC_LOOKS]).save(OUT / "npcs.png")
 
 
 def build_icons():
     ui = OUT / "ui"
     ui.mkdir(exist_ok=True)
-    icon(STAR, "#e3b341").save(ui / "star.png")
-    icon(STAR, "#4a5563").save(ui / "star_empty.png")
-    icon(HEART, "#d9534f").save(ui / "heart.png")
-    icon(HEART, "#4a5563").save(ui / "heart_empty.png")
+    icon(star_points(), "#e3b341").save(ui / "star.png")
+    icon(star_points(), "#4a5563").save(ui / "star_empty.png")
+    icon(heart_points(), "#d9534f").save(ui / "heart.png")
+    icon(heart_points(), "#4a5563").save(ui / "heart_empty.png")
 
 
 if __name__ == "__main__":
     OUT.mkdir(exist_ok=True)
-    names = build_tiles()
+    count = build_tiles()
     build_characters()
     build_icons()
-    print(f"wrote {len(names)} tiles, player, npcs and ui icons to {OUT}")
+    print("wrote %d tiles, player, npcs and ui icons to %s" % (count, OUT))

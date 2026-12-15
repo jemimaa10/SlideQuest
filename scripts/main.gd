@@ -6,12 +6,16 @@ extends Node2D
 ## room rectangles for floors and names, and NPCs. Tiles are looked up by name
 ## in assets/tiles.json, so the art can change without touching this file.
 
-const TILE := 16
+const TILE := 32
+## Walls and props are drawn this many pixels taller than their cell, rising over the cell above.
+const LIFT := 16
 const STEP_TIME := 0.11
 const NO_CELL := Vector2i(-1, -1)
 const PACK_PATH := "res://data/sample_pack.json"
-## Where the SlideQuest backend runs (backend/). Override in data/config.json
-## ("api_url") or on the command line with `-- --api=http://host:port`.
+## Where the SlideQuest website runs (backend/). In the browser it is the page's own
+## address; on desktop, data/config.json ("api_url") or `-- --api=http://host:port`.
+## A game started on the website carries its play token: `?play=TOKEN` in the page
+## address, or `-- --play=TOKEN` on desktop. Without one the sample pack is played.
 const DEFAULT_API_URL := "http://127.0.0.1:8000"
 const CONFIG_PATH := "res://data/config.json"
 const HTTP_TIMEOUT := 5.0
@@ -26,6 +30,7 @@ const Sfx := preload("res://scripts/sfx.gd")
 const Radar := preload("res://scripts/ui/radar.gd")
 const MapView := preload("res://scripts/ui/map_view.gd")
 const TILES_TEXTURE := preload("res://assets/tiles.png")
+const OBJECTS_TEXTURE := preload("res://assets/objects.png")
 const PLAYER_TEXTURE := preload("res://assets/player.png")
 const NPC_TEXTURE := preload("res://assets/npcs.png")
 const STAR := preload("res://assets/ui/star.png")
@@ -34,7 +39,7 @@ const STAR_EMPTY := preload("res://assets/ui/star_empty.png")
 const COLOR_ACCENT := Color("#5fa8d3")
 const COLOR_DIM := Color("#9aa7b4")
 const COLOR_GOLD := Color("#f2c14e")
-const BACKGROUND := Color("#14161a")
+const BACKGROUND := Color("#252a35")
 const BLIP_TODO := Color("#f2c14e")
 const BLIP_DONE := Color("#6cc070")
 const BLIP_BOSS := Color("#e5534b")
@@ -43,24 +48,33 @@ const BLIP_LOCKED := Color("#8a93a0")
 ## Map characters for props, drawn over the floor. They all block walking.
 const PROPS := {
 	"u": "desk_pc", "k": "desk", "t": "table", "c": "coffee",
-	"h": "chair_blue", "g": "chair_green", "q": "chair_red",
+	"h": "office_chair", "g": "bench", "q": "armchair",
 	"S": "shelf", "p": "plant", "v": "vending", "w": "water", "r": "counter",
 	"f": "sofa", "x": "rack", "l": "locker", "P": "printer", "b": "bin",
 	"C": "pc", "B": "boss",
+}
+## Props and wall decorations that join with the same group on their left and right
+## into one long piece: their tiles end in _s (single), _l, _m or _r.
+const JOIN_GROUPS := {
+	"u": "desk", "k": "desk", "C": "desk", "B": "desk", "t": "table", "g": "bench",
+	"S": "shelf", "r": "counter", "f": "sofa", "x": "rack",
+	"M": "board", "E": "entrance", "L": "boss_door",
 }
 ## Map characters for decorated wall faces.
 const WALL_DECOR := {
 	"W": "wall_window", "M": "wall_board", "T": "wall_tv", "K": "wall_clock",
 	"O": "wall_poster", "E": "entrance", "L": "boss_door",
 }
+## Decorations on a wall with no floor below it (the building's south side) are seen from above.
+const WALL_DECOR_SOUTH := {"W": "wall_window_s", "E": "entrance_s"}
 ## Minimap colour per floor type (close to the floor art).
 const FLOOR_COLORS := {
-	"lobby": Color("#e6e9ec"), "atrium": Color("#cfd8dc"), "library": Color("#b98a5e"),
-	"lab": Color("#bcc8d4"), "server": Color("#6b7583"), "classroom": Color("#d1b48c"),
-	"lounge": Color("#c9b8a0"), "study": Color("#c4d3c4"), "exam": Color("#d9d4cc"),
+	"lobby": Color("#e7dccb"), "atrium": Color("#ddd5c7"), "library": Color("#b07b4c"),
+	"lab": Color("#d7b688"), "server": Color("#566070"), "classroom": Color("#c99a62"),
+	"lounge": Color("#b57d66"), "study": Color("#9db08c"), "exam": Color("#c8a273"),
 }
-const MINIMAP_WALL := Color("#3d4552")
-const MINIMAP_DOOR := Color("#d4d8dc")
+const MINIMAP_WALL := Color("#675f52")
+const MINIMAP_DOOR := Color("#cfc3ad")
 const MODE_NAMES := {
 	"mcq": "Quick Quiz",
 	"term_match": "Term Match",
@@ -75,8 +89,15 @@ var rows: Array = []
 ## [{"name": String, "rect": Rect2i, "floor": String, "mode": String}]
 var rooms: Array = []
 var grid_size := Vector2i.ZERO
+## tile name -> [atlas source, atlas x]; source 0 is floors and shadows, 1 is walls and props
 var tile_index := {}
+var floor_variants := 1
 var ground: TileMapLayer
+var shade: TileMapLayer
+## Walls, props, the player and people are y-sorted together in here, so whoever is
+## lower on screen is drawn in front.
+var world: Node2D
+var walls: TileMapLayer
 var props: TileMapLayer
 var astar := AStarGrid2D.new()
 
@@ -104,6 +125,13 @@ var markers := {}
 var pack := {}
 var sample_pack := {}
 var api_url := DEFAULT_API_URL
+## The website's play token; "" when playing the sample pack offline.
+var play_token := ""
+## Where the website shows this game's result, once it is saved.
+var history_url := ""
+## One row per computer finished: {"room", "mode", "correct", "total"}, sent with the result.
+var station_results: Array = []
+var active_mode := ""
 var total_correct := 0
 var total_questions := 0
 
@@ -127,6 +155,7 @@ func _ready() -> void:
 	sample_pack = PackBuilder.load_pack(PACK_PATH)
 	pack = sample_pack
 	api_url = _load_api_url()
+	play_token = _load_play_token()
 	_load_tiles()
 	_load_map(MAP_PATH)
 	sfx = Sfx.new()
@@ -149,9 +178,13 @@ func _ready() -> void:
 
 func _load_tiles() -> void:
 	var info = JSON.parse_string(FileAccess.get_file_as_string(TILES_INFO_PATH))
-	var names: Array = info.get("names", [])
-	for i in names.size():
-		tile_index[names[i]] = i
+	floor_variants = int(info.get("floor_variants", 1))
+	var tiles: Array = info.get("tiles", [])
+	for i in tiles.size():
+		tile_index[tiles[i]] = [0, i]
+	var objects: Array = info.get("objects", [])
+	for i in objects.size():
+		tile_index[objects[i]] = [1, i]
 
 
 func _load_map(file_path: String) -> void:
@@ -171,12 +204,20 @@ func _load_map(file_path: String) -> void:
 func _make_tile_set() -> TileSet:
 	var tile_set := TileSet.new()
 	tile_set.tile_size = Vector2i(TILE, TILE)
-	var atlas := TileSetAtlasSource.new()
-	atlas.texture = TILES_TEXTURE
-	atlas.texture_region_size = Vector2i(TILE, TILE)
-	tile_set.add_source(atlas, 0)
-	for i in tile_index.size():
-		atlas.create_tile(Vector2i(i, 0))
+	var flat := TileSetAtlasSource.new()
+	flat.texture = TILES_TEXTURE
+	flat.texture_region_size = Vector2i(TILE, TILE)
+	tile_set.add_source(flat, 0)
+	var tall := TileSetAtlasSource.new()
+	tall.texture = OBJECTS_TEXTURE
+	tall.texture_region_size = Vector2i(TILE, TILE + LIFT)
+	tile_set.add_source(tall, 1)
+	for entry in tile_index.values():
+		var source: TileSetAtlasSource = flat if entry[0] == 0 else tall
+		source.create_tile(Vector2i(entry[1], 0))
+		if entry[0] == 1:
+			# keep the bottom of the picture on the cell's bottom edge
+			source.get_tile_data(Vector2i(entry[1], 0), 0).texture_origin = Vector2i(0, LIFT / 2)
 	return tile_set
 
 
@@ -187,9 +228,20 @@ func _build_world() -> void:
 	ground = TileMapLayer.new()
 	ground.tile_set = tile_set
 	add_child(ground)
+	shade = TileMapLayer.new()
+	shade.tile_set = tile_set
+	add_child(shade)
+	world = Node2D.new()
+	world.y_sort_enabled = true
+	add_child(world)
+	walls = TileMapLayer.new()
+	walls.tile_set = tile_set
+	walls.y_sort_enabled = true
+	world.add_child(walls)
 	props = TileMapLayer.new()
 	props.tile_set = tile_set
-	add_child(props)
+	props.y_sort_enabled = true
+	world.add_child(props)
 
 	astar.region = Rect2i(Vector2i.ZERO, grid_size)
 	astar.cell_size = Vector2(TILE, TILE)
@@ -210,19 +262,20 @@ func _build_world() -> void:
 				astar.set_point_solid(cell, true)
 				continue
 			if ch == "#":
-				_set_tile(ground, cell, _wall_tile(cell))
+				_set_tile(walls, cell, _wall_tile(cell))
 				astar.set_point_solid(cell, true)
 				continue
 			if WALL_DECOR.has(ch):
-				_set_tile(ground, cell, WALL_DECOR[ch])
+				_set_tile(walls, cell, _decor_tile(cell, WALL_DECOR[ch]))
 				astar.set_point_solid(cell, true)
 				if ch == "L":
 					boss_doors.append(cell)
 				continue
 			var room := _room_at(cell)
 			_set_tile(ground, cell, _floor_tile(room, cell))
+			_add_floor_shade(cell)
 			if PROPS.has(ch):
-				_set_tile(props, cell, PROPS[ch])
+				_set_tile(props, cell, _prop_tile(cell))
 				astar.set_point_solid(cell, true)
 			match ch:
 				"@":
@@ -244,7 +297,10 @@ func _build_world() -> void:
 						_spawn_npc(cell, defs.pop_front())
 
 
+## The map character at a cell; " " outside the map.
 func _char_at(cell: Vector2i) -> String:
+	if cell.y < 0 or cell.y >= rows.size() or cell.x < 0:
+		return " "
 	var row: String = rows[cell.y]
 	return row[cell.x] if cell.x < row.length() else " "
 
@@ -253,20 +309,83 @@ func _is_wall_char(ch: String) -> bool:
 	return ch == "#" or WALL_DECOR.has(ch)
 
 
+## A cell a wall's edge shows against: floor, or outside the map.
+func _is_open(cell: Vector2i) -> bool:
+	return not _is_wall_char(_char_at(cell))
+
+
+func _has_floor(cell: Vector2i) -> bool:
+	var ch := _char_at(cell)
+	return ch != " " and not _is_wall_char(ch)
+
+
+## A wall with floor below shows its face; otherwise only its top. The number says
+## which sides border floor or the outside, so the edges get an outline there.
 func _wall_tile(cell: Vector2i) -> String:
-	var below := cell + Vector2i.DOWN
-	if below.y < grid_size.y and not _is_wall_char(_char_at(below)) and _char_at(below) != " ":
-		return "wall_face"
-	return "wall_top"
+	var n := _is_open(cell + Vector2i.UP)
+	var e := _is_open(cell + Vector2i.RIGHT)
+	var w := _is_open(cell + Vector2i.LEFT)
+	if _has_floor(cell + Vector2i.DOWN):
+		return "wall_face_%d" % (int(n) | int(e) << 1 | int(w) << 2)
+	var s := _is_open(cell + Vector2i.DOWN)
+	return "wall_top_%d" % (int(n) | int(e) << 1 | int(s) << 2 | int(w) << 3)
+
+
+func _decor_tile(cell: Vector2i, base: String) -> String:
+	var ch := _char_at(cell)
+	if not _has_floor(cell + Vector2i.DOWN) and WALL_DECOR_SOUTH.has(ch):
+		base = WALL_DECOR_SOUTH[ch]
+	return base + _join_suffix(cell)
+
+
+## _s, _l, _m or _r for a piece that joins with its neighbours; "" for one that does not.
+func _join_suffix(cell: Vector2i) -> String:
+	var group: String = JOIN_GROUPS.get(_char_at(cell), "")
+	if group == "":
+		return ""
+	var left: bool = JOIN_GROUPS.get(_char_at(cell + Vector2i.LEFT), "") == group
+	var right: bool = JOIN_GROUPS.get(_char_at(cell + Vector2i.RIGHT), "") == group
+	if left and right:
+		return "_m"
+	if left:
+		return "_r"
+	if right:
+		return "_l"
+	return "_s"
+
+
+## A number that looks random but is the same for a cell every time.
+func _cell_hash(cell: Vector2i) -> int:
+	return posmod(cell.x * 73856093 ^ cell.y * 19349663, 1000003)
+
+
+func _prop_tile(cell: Vector2i, base := "") -> String:
+	var ch := _char_at(cell)
+	if base == "":
+		base = PROPS[ch]
+	if ch == "k" and posmod(cell.x + cell.y, 2) == 1:
+		base = "desk_b"
+	if ch == "p" and _cell_hash(cell) % 2 == 1:
+		base = "plant_b"
+	var name := base + _join_suffix(cell)
+	if ch == "S":
+		name += "_%d" % posmod(cell.x * 2 + cell.y, 3)
+	return name
 
 
 func _floor_tile(room: Dictionary, cell: Vector2i) -> String:
 	if room.is_empty():
-		return "floor_door"
-	var name := "floor_%s" % room.floor
-	if (cell.x + cell.y) % 2 == 0 and tile_index.has(name + "_alt"):
-		name += "_alt"
-	return name
+		return "floor_door_0"
+	return "floor_%s_%d" % [room.floor, _cell_hash(cell) % floor_variants]
+
+
+## Shadow a wall casts on the floor below it and beside it.
+func _add_floor_shade(cell: Vector2i) -> void:
+	var mask := int(_is_wall_char(_char_at(cell + Vector2i.UP))) \
+		| int(_is_wall_char(_char_at(cell + Vector2i.LEFT))) << 1 \
+		| int(_is_wall_char(_char_at(cell + Vector2i.RIGHT))) << 2
+	if mask != 0:
+		_set_tile(shade, cell, "shade_%d" % mask)
 
 
 func _room_at(cell: Vector2i) -> Dictionary:
@@ -280,7 +399,8 @@ func _set_tile(layer: TileMapLayer, cell: Vector2i, tile_name: String) -> void:
 	if not tile_index.has(tile_name):
 		push_warning("Missing tile: " + tile_name)
 		return
-	layer.set_cell(cell, 0, Vector2i(tile_index[tile_name], 0))
+	var entry: Array = tile_index[tile_name]
+	layer.set_cell(cell, entry[0], Vector2i(entry[1], 0))
 
 
 func _walkable(cell: Vector2i) -> bool:
@@ -297,8 +417,7 @@ func _spawn_npc(cell: Vector2i, def: Dictionary) -> void:
 	sprite.hframes = maxi(NPC_TEXTURE.get_width() / TILE, 1)
 	sprite.frame = int(def.get("sprite", 0)) % sprite.hframes
 	sprite.position = _cell_center(cell)
-	sprite.z_index = 2
-	add_child(sprite)
+	world.add_child(sprite)
 	var bob := create_tween().set_loops()
 	bob.tween_property(sprite, "offset:y", -1.0, 0.6).set_delay(randf() * 0.6)
 	bob.tween_property(sprite, "offset:y", 0.0, 0.6)
@@ -311,12 +430,12 @@ func _add_marker(cell: Vector2i) -> void:
 	marker.text = "!"
 	marker.z_index = 3
 	marker.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	marker.custom_minimum_size = Vector2(16, 16)
-	marker.add_theme_font_size_override("font_size", 14)
+	marker.custom_minimum_size = Vector2(24, 24)
+	marker.add_theme_font_size_override("font_size", 20)
 	marker.add_theme_color_override("font_color", COLOR_GOLD)
-	marker.add_theme_color_override("font_outline_color", Color("#1d2228"))
-	marker.add_theme_constant_override("outline_size", 4)
-	var base := _cell_center(cell) + Vector2(-8, -30)
+	marker.add_theme_color_override("font_outline_color", Color("#2a1a20"))
+	marker.add_theme_constant_override("outline_size", 6)
+	var base := _cell_center(cell) + Vector2(-12, -54)
 	marker.position = base
 	add_child(marker)
 	var bob := create_tween().set_loops()
@@ -331,11 +450,9 @@ func _spawn_player() -> void:
 	player = Sprite2D.new()
 	player.texture = PLAYER_TEXTURE
 	player.hframes = 3
-	player.z_index = 2
 	player.position = _cell_center(player_cell)
-	add_child(player)
+	world.add_child(player)
 	camera = Camera2D.new()
-	camera.zoom = Vector2(2, 2)
 	camera.position_smoothing_enabled = true
 	camera.position_smoothing_speed = 8.0
 	camera.limit_left = 0
@@ -509,6 +626,7 @@ func _open_station(cell: Vector2i) -> void:
 	var title := "%s  -  %s" % [station.room, MODE_NAMES[mode]]
 	if station.boss:
 		title = "BOSS  -  %s" % pack.get("deck", "Final exam")
+	active_mode = mode
 	window.open(title, mode, data)
 
 
@@ -518,9 +636,10 @@ func _on_station_finished(correct: int, total: int) -> void:
 		station.done = true
 		total_correct += correct
 		total_questions += total
+		station_results.append({"room": station.room, "mode": active_mode, "correct": correct, "total": total})
 		markers[active_station].visible = false
 		if not station.boss:
-			_set_tile(props, active_station, "pc_done")
+			_set_tile(props, active_station, _prop_tile(active_station, "pc_done"))
 			var left := computers_left()
 			if left == 0:
 				_open_boss_door()
@@ -546,7 +665,7 @@ func _computers_total() -> int:
 func _open_boss_door() -> void:
 	boss_open = true
 	for cell in boss_doors:
-		_set_tile(ground, cell, "boss_door_open")
+		_set_tile(walls, cell, "boss_door_open" + _join_suffix(cell))
 		astar.set_point_solid(cell, false)
 		minimap_image.set_pixelv(cell + Vector2i(MINIMAP_PAD, MINIMAP_PAD), MINIMAP_DOOR)
 	minimap_texture.update(minimap_image)
@@ -662,11 +781,13 @@ func _build_hud() -> void:
 	toast.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	toast.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	var style := StyleBoxFlat.new()
-	style.bg_color = Color(0.08, 0.09, 0.11, 0.88)
-	style.border_color = COLOR_ACCENT
-	style.set_border_width_all(1)
-	style.set_corner_radius_all(4)
+	style.bg_color = Color("#3a2820", 0.93)
+	style.border_color = Color("#d9a866")
+	style.set_border_width_all(2)
+	style.set_corner_radius_all(3)
 	style.set_content_margin_all(8)
+	style.shadow_color = Color(0, 0, 0, 0.35)
+	style.shadow_size = 3
 	toast.add_theme_stylebox_override("normal", style)
 	toast.anchor_left = 0.5
 	toast.anchor_right = 0.5
@@ -749,64 +870,40 @@ func _build_title_screen() -> void:
 	column.add_child(_screen_label(
 		"Find the %d computers in the %s (your radar shows them). Clear them all and the Exam Hall opens for the boss."
 		% [_computers_total(), map.get("name", "building")], 12, COLOR_DIM))
-
-	var row := HBoxContainer.new()
-	row.alignment = BoxContainer.ALIGNMENT_CENTER
-	row.add_theme_constant_override("separation", 8)
-	var picker_label := _screen_label("Slides:", 13, Color.WHITE)
-	picker_label.autowrap_mode = TextServer.AUTOWRAP_OFF
-	row.add_child(picker_label)
-	var picker := OptionButton.new()
-	picker.custom_minimum_size = Vector2(320, 30)
-	picker.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	picker.clip_text = true
-	picker.fit_to_longest_item = false
-	picker.add_theme_font_size_override("font_size", 12)
-	picker.add_item("Sample: %s" % sample_pack.get("deck", ""), 0)
-	row.add_child(picker)
-	column.add_child(row)
-	var server_label := _screen_label("Looking for the SlideQuest server...", 11, COLOR_DIM)
+	var deck_label := _screen_label("Slides: %s" % sample_pack.get("deck", ""), 13, Color.WHITE)
+	column.add_child(deck_label)
+	var server_label := _screen_label("", 11, COLOR_DIM)
 	column.add_child(server_label)
 
 	var start := Button.new()
 	start.text = "Start"
 	start.custom_minimum_size = Vector2(160, 34)
 	start.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-	start.pressed.connect(_on_start_pressed.bind(picker, start, server_label))
+	start.pressed.connect(_start_game)
 	column.add_child(start)
-	start.grab_focus.call_deferred()
-	_load_deck_list(picker, server_label)
+	if play_token == "":
+		server_label.text = "Playing the sample slides. Upload your own on the SlideQuest website."
+		start.grab_focus.call_deferred()
+		return
+	start.disabled = true
+	server_label.text = "Loading your slides..."
+	_load_play_pack(deck_label, server_label, start)
 
 
-## Fill the slides picker with the decks published on the backend.
-func _load_deck_list(picker: OptionButton, server_label: Label) -> void:
-	var decks = await _get_json(api_url + "/api/packs")
-	if not is_instance_valid(picker):
+## Load the deck of the game started on the website.
+func _load_play_pack(deck_label: Label, server_label: Label, start: Button) -> void:
+	var data = await _get_json("%s/api/plays/%s" % [api_url, play_token.uri_encode()])
+	if not is_instance_valid(start):
 		return
-	if not decks is Array:
-		server_label.text = "Server offline (%s), so the sample slides are used. Start backend/ to play your own decks." % api_url
-		return
-	for deck in decks:
-		picker.add_item("%s  (%d items)" % [deck.get("deck", "?"), int(deck.get("items", 0))], int(deck.get("id", 0)))
-	if decks.is_empty():
-		server_label.text = "Server connected, but no deck is published yet. Publish one on %s." % api_url
+	if data is Dictionary and not data.get("items", []).is_empty():
+		pack = data
+		deck_label.text = "Slides: %s" % pack.get("deck", "")
+		server_label.text = "Good luck, %s! Your result goes to your history." % data.get("player", "")
 	else:
-		picker.select(1) # newest published deck
-		server_label.text = "Server connected: %d published deck%s." % [decks.size(), "" if decks.size() == 1 else "s"]
-
-
-func _on_start_pressed(picker: OptionButton, start: Button, server_label: Label) -> void:
-	var id := picker.get_selected_id()
-	if id > 0:
-		start.disabled = true
-		server_label.text = "Loading the slides..."
-		var data = await _get_json("%s/api/packs/%d" % [api_url, id])
-		if data is Dictionary and not data.get("items", []).is_empty():
-			pack = data
-		else:
-			pack = sample_pack
-			show_toast("Could not load that deck, so the sample slides are used.", 4.0)
-	_start_game()
+		play_token = ""
+		server_label.text = "This game could not be loaded (it may be finished already), so the sample slides are used."
+	start.disabled = false
+	start.grab_focus()
 
 
 func _start_game() -> void:
@@ -819,10 +916,20 @@ func _start_game() -> void:
 
 ## GET a URL and parse the JSON body; null on any failure (server off, timeout, bad JSON).
 func _get_json(url: String) -> Variant:
+	return await _request_json(url, HTTPClient.METHOD_GET)
+
+
+## POST a JSON body; the parsed reply, or null on any failure.
+func _post_json(url: String, body: Dictionary) -> Variant:
+	return await _request_json(url, HTTPClient.METHOD_POST, JSON.stringify(body))
+
+
+func _request_json(url: String, method: HTTPClient.Method, body := "") -> Variant:
 	var http := HTTPRequest.new()
 	http.timeout = HTTP_TIMEOUT
 	add_child(http)
-	if http.request(url) != OK:
+	var headers := PackedStringArray(["Accept: application/json", "Content-Type: application/json"])
+	if http.request(url, headers, method, body) != OK:
 		http.queue_free()
 		return null
 	var response: Array = await http.request_completed
@@ -835,6 +942,8 @@ func _get_json(url: String) -> Variant:
 
 
 func _load_api_url() -> String:
+	if OS.has_feature("web"):
+		return str(JavaScriptBridge.eval("window.location.origin", true))
 	for arg in OS.get_cmdline_user_args():
 		if arg.begins_with("--api="):
 			return arg.trim_prefix("--api=").trim_suffix("/")
@@ -843,6 +952,41 @@ func _load_api_url() -> String:
 		if config is Dictionary and str(config.get("api_url", "")) != "":
 			return str(config.api_url).trim_suffix("/")
 	return DEFAULT_API_URL
+
+
+func _load_play_token() -> String:
+	if OS.has_feature("web"):
+		var token = JavaScriptBridge.eval("new URLSearchParams(window.location.search).get('play') || ''", true)
+		return str(token) if token != null else ""
+	for arg in OS.get_cmdline_user_args():
+		if arg.begins_with("--play="):
+			return arg.trim_prefix("--play=")
+	return ""
+
+
+## Send the result to the website, which puts the deck in the player's history.
+func _report_result(status_label: Label, button: Button) -> void:
+	var reply = await _post_json("%s/api/plays/%s/finish" % [api_url, play_token.uri_encode()], {
+		"correct": total_correct,
+		"total": total_questions,
+		"results": station_results,
+	})
+	if not is_instance_valid(status_label):
+		return
+	if reply is Dictionary and reply.has("history_url"):
+		history_url = str(reply.history_url)
+		status_label.text = "Saved to your history."
+		button.text = "See my result"
+		button.disabled = false
+		if OS.has_feature("web"):
+			# tell the website page around the game (resources/views/plays/show.blade.php)
+			JavaScriptBridge.eval("window.parent.postMessage({type: 'slidequest:finished', history_url: %s}, window.location.origin)"
+				% JSON.stringify(history_url), true)
+	else:
+		status_label.text = "Could not save the result to the website. Check the connection."
+		button.text = "Play again"
+		button.disabled = false
+		play_token = ""
 
 
 func _show_end_screen() -> void:
@@ -863,12 +1007,24 @@ func _show_end_screen() -> void:
 	column.add_child(stars)
 	column.add_child(_screen_label("%d of %d right across the whole building" % [total_correct, total_questions], 15, Color.WHITE))
 	column.add_child(_screen_label(str(pack.get("deck", "")), 12, COLOR_DIM))
+	var save_label := _screen_label("", 11, COLOR_DIM)
+	column.add_child(save_label)
 	var again := Button.new()
 	again.text = "Play again"
 	again.custom_minimum_size = Vector2(160, 34)
 	again.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-	again.pressed.connect(func(): get_tree().reload_current_scene())
+	again.pressed.connect(func():
+		if history_url != "" and OS.has_feature("web"):
+			JavaScriptBridge.eval("window.top.location.href = %s" % JSON.stringify(history_url), true)
+		elif history_url != "":
+			OS.shell_open(history_url)
+		else:
+			get_tree().reload_current_scene())
 	column.add_child(again)
+	if play_token != "":
+		save_label.text = "Saving your result..."
+		again.disabled = true
+		_report_result(save_label, again)
 	again.grab_focus.call_deferred()
 	sfx.play("win")
 
