@@ -2,34 +2,53 @@
 
 namespace App\Http\Controllers;
 
+use App\Http\Requests\StoreDeckRequest;
+use App\Http\Requests\UpdateDeckRequest;
 use App\Jobs\ProcessDeck;
 use App\Models\Deck;
+use App\Models\Play;
 use App\Pipeline\DeckPipeline;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\View\View;
 
-/** Upload decks, review the generated items, publish them for the game. */
+/**
+ * The user's decks (CRUD): upload a .pptx, let the AI write the items, review and
+ * fix them, delete. Every route that names a deck runs behind the `owner:deck` middleware.
+ */
 class DeckController extends Controller
 {
-    public function index(): View
+    public function index(Request $request): View
     {
-        return view('decks.index', ['decks' => Deck::latest()->get()]);
-    }
-
-    public function store(Request $request): RedirectResponse
-    {
-        $data = $request->validate([
-            'deck' => ['required', 'file', 'extensions:pptx', 'max:'.config('slidequest.max_upload_kb')],
-            'title' => ['nullable', 'string', 'max:150'],
-        ], [
-            'deck.extensions' => 'Upload a .pptx file. Old .ppt files and PDFs are not supported yet.',
+        $filters = $request->validate([
+            'q' => ['nullable', 'string', 'max:100'],
+            'status' => ['nullable', 'in:'.implode(',', Deck::STATUSES)],
         ]);
 
-        $file = $data['deck'];
-        $title = trim($data['title'] ?? '') ?: pathinfo($file->getClientOriginalName(), PATHINFO_FILENAME);
-        $deck = Deck::create([
+        $decks = $request->user()->decks()
+            ->withCount(['plays as finished_plays_count' => fn ($q) => $q->finished()])
+            ->with('lastPlay')
+            ->when($filters['q'] ?? null, fn ($q, $text) => $q->where('title', 'like', '%'.$text.'%'))
+            ->when($filters['status'] ?? null, fn ($q, $status) => $q->where('status', $status))
+            ->latest()
+            ->paginate(10)
+            ->withQueryString();
+
+        return view('decks.index', ['decks' => $decks, 'filters' => $filters]);
+    }
+
+    public function create(): View
+    {
+        return view('decks.create');
+    }
+
+    public function store(StoreDeckRequest $request): RedirectResponse
+    {
+        $file = $request->file('deck');
+        $title = trim((string) $request->input('title')) ?: pathinfo($file->getClientOriginalName(), PATHINFO_FILENAME);
+
+        $deck = $request->user()->decks()->create([
             'title' => $title,
             'original_name' => $file->getClientOriginalName(),
             'file_path' => $file->store('decks', 'local'),
@@ -37,52 +56,45 @@ class DeckController extends Controller
         ]);
         ProcessDeck::dispatch($deck->id);
 
-        return redirect()->route('decks.show', $deck);
+        return redirect()->route('decks.show', $deck)->with('status', __('app.decks.uploaded'));
     }
 
     public function show(Deck $deck): View
     {
+        $deck->load(['plays' => fn ($q) => $q->finished()->latest('finished_at')->take(5)]);
+
         return view('decks.show', ['deck' => $deck]);
     }
 
-    /** Save the review form; with action=publish also publish the pack. */
-    public function update(Request $request, Deck $deck, DeckPipeline $pipeline): RedirectResponse
+    /** Save the review form; with action=play, start a game on the saved deck too. */
+    public function update(UpdateDeckRequest $request, Deck $deck, DeckPipeline $pipeline): RedirectResponse
     {
-        abort_unless($deck->isEditable(), 409, 'This deck is not ready for review.');
+        abort_unless($deck->isEditable(), 409, __('app.decks.not_ready'));
 
-        $request->validate(['title' => ['required', 'string', 'max:150']]);
         $result = $pipeline->validator($deck->slides ?? [])->validate($this->itemsFromForm($request));
-        $publish = $request->input('action') === 'publish';
+        $play = $request->input('action') === 'play';
 
-        if ($publish && $result['items'] === []) {
-            return back()->withErrors(['items' => 'Add at least one item before publishing.']);
+        if ($play && $result['items'] === []) {
+            return back()->withInput()->withErrors(['items' => __('app.review.need_items')]);
         }
 
         $deck->update([
             'title' => $request->input('title'),
             'pack' => $pipeline->pack($request->input('title'), $deck->slides ?? [], $result['items']),
             'warnings' => $result['warnings'],
-            'status' => $publish || $deck->status === Deck::PUBLISHED ? Deck::PUBLISHED : Deck::REVIEW,
-            'published_at' => $publish ? now() : $deck->published_at,
+            'status' => Deck::READY,
         ]);
 
-        $message = $publish ? 'Published. The game can load this deck now.' : 'Saved.';
-
-        return redirect()->route('decks.show', $deck)->with('status', $message);
-    }
-
-    public function unpublish(Deck $deck): RedirectResponse
-    {
-        if ($deck->status === Deck::PUBLISHED) {
-            $deck->update(['status' => Deck::REVIEW, 'published_at' => null]);
+        if ($play) {
+            return redirect()->route('plays.show', $deck->plays()->create(['user_id' => $request->user()->id, 'status' => Play::PLAYING]));
         }
 
-        return redirect()->route('decks.show', $deck)->with('status', 'Unpublished. The game no longer lists this deck.');
+        return redirect()->route('decks.show', $deck)->with('status', __('app.review.saved'));
     }
 
     public function retry(Deck $deck): RedirectResponse
     {
-        abort_if($deck->isWorking(), 409, 'This deck is already being processed.');
+        abort_if($deck->isWorking(), 409, __('app.decks.already_working'));
         $deck->update(['status' => Deck::QUEUED, 'error' => null]);
         ProcessDeck::dispatch($deck->id);
 
@@ -94,7 +106,7 @@ class DeckController extends Controller
         Storage::disk('local')->delete($deck->file_path);
         $deck->delete();
 
-        return redirect()->route('decks.index')->with('status', 'Deck deleted.');
+        return redirect()->route('decks.index')->with('status', __('app.decks.deleted', ['title' => $deck->title]));
     }
 
     /**

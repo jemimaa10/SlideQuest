@@ -1,16 +1,13 @@
-# SlideQuest backend
+# SlideQuest website
 
-Laravel app that turns a lecture deck (.pptx) into a game pack for SlideQuest:
+Laravel app where students turn their lecture slides into the SlideQuest game:
 
-1. **Upload** a .pptx on the decks page.
-2. **Parse** each slide's title, text, tables and speaker notes (`app/Pipeline/PptxParser.php`).
-3. **Clean**: drop agenda, thank-you, reference and picture-only slides, then split the rest into chunks (`SlideCleaner.php`).
-4. **Extract** definitions, sequences, categories and multiple-choice questions, one Gemini request per chunk with a JSON schema (`Extractors/GeminiExtractor.php`). Without an API key, simple rules are used instead (`Extractors/HeuristicExtractor.php`).
-5. **Validate** in code: required fields, valid slide numbers, no duplicates, and answers that appear in the slides (`PackValidator.php`).
-6. **Review**: fix or remove items on the deck page, then publish.
-7. The game reads published decks from the **API**.
-
-The work runs in a queued job (`app/Jobs/ProcessDeck.php`), so uploads return at once.
+1. **Log in** with a username or an email (or register).
+2. **Upload** a .pptx. A queued job reads every slide and Gemini writes definitions,
+   sequences, categories and multiple-choice questions (`app/Pipeline/`).
+3. **Check** the questions on the deck page, fix or remove them, then press **Play**.
+4. The Godot game runs in the page with those questions. When the boss is beaten
+   the game sends the score, and the deck shows up in the **History**.
 
 ## Setup
 
@@ -23,8 +20,10 @@ composer install
 copy .env.example .env
 php artisan key:generate
 type nul > database\database.sqlite
-php artisan migrate
+php artisan migrate --seed
 ```
+
+The seeder makes a demo account: username `demo` (or `demo@slidequest.test`), password `password`.
 
 Put a Gemini API key in `.env` (free from https://aistudio.google.com/apikey):
 
@@ -33,7 +32,14 @@ GEMINI_API_KEY=your-key
 GEMINI_MODEL=gemini-flash-latest
 ```
 
-Without a key the app still works, using the simple rules, and says so on each deck.
+Without a key the app still works, using simple rules, and says so on each deck.
+
+Build the browser version of the game once (from the project folder, needs Godot 4.8
+with its export templates):
+
+```
+tools\export_web.cmd
+```
 
 ## Run
 
@@ -44,18 +50,45 @@ php artisan serve              # http://127.0.0.1:8000
 php artisan queue:work         # processes uploaded decks
 ```
 
-Open http://127.0.0.1:8000, upload a deck, review, publish. Then start the game:
-its title screen lists the published decks.
-
 No deck at hand? `php artisan slidequest:sample-deck` writes a small Stack and Queue
-.pptx to `storage/app/` (made for testing; PowerPoint itself may not open it).
+.pptx to `storage/app/`.
 
-## API (read by the game)
+## Where each Laravel topic is
 
-| Route | Returns |
+| Topic | Where |
 |---|---|
-| `GET /api/packs` | Published decks: `[{id, deck, language, items, published_at}]` |
-| `GET /api/packs/{id}` | The game pack: `{id, deck, language, items: [...]}`, same format as the game's `data/sample_pack.json`. 404 unless published. |
+| Routes & views | `routes/web.php` (named routes, `guest` / `auth` groups, a resource route, `whereIn`), `routes/api.php` (`{play:token}` binding); views in `resources/views/` |
+| Blade | Layouts `layouts/app` and `layouts/guest` (`@yield`, `@section`, `@stack`), partials (`@include`), components `components/field`, `stars`, `status-badge`, `stat`, plus `@auth`, `@forelse`, `@error`, `@class`, `@selected`, `@csrf`, `@method` |
+| Controllers | `app/Http/Controllers/`: `Auth/LoginController`, `Auth/RegisterController`, `DashboardController` and `LocaleController` (invokable), `DeckController` (resource), `PlayController`, `HistoryController`, `ProfileController`, `Api/PlayApiController` |
+| Migrations & Eloquent ORM | `database/migrations/` (create tables, add columns, foreign keys, a data change in `..._add_user_to_decks_table`); models `User`, `Profile`, `Deck`, `Play` with casts, a scope (`Play::finished()`), a `creating` hook and `withCount` / `paginate` queries |
+| One-to-one | `User::profile()` hasOne `Profile`, `Profile::user()` belongsTo; `Deck::lastPlay()` hasOne of many |
+| One-to-many | `User::decks()`, `User::plays()`, `Deck::plays()` hasMany, with the belongsTo on the other side |
+| Form processing | Login, register, upload (file), review form with arrays of rows, profile, password, deck search/filter (GET) |
+| CRUD | Decks: create (upload), read (list, page), update (review), delete. History: read, delete. Profile: read, update |
+| Validation | Form Requests in `app/Http/Requests/` (`LoginRequest`, `RegisterRequest`, `StoreDeckRequest`, `UpdateDeckRequest`, `UpdateProfileRequest`, `FinishPlayRequest`), `validateWithBag` for the password, custom messages and attribute names |
+| Localization | `lang/en/app.php`, `lang/id/*.php` (app, auth, pagination, validation); `__()` and `trans_choice()` in views; the ID / EN switch |
+| Session | Flash messages (`with('status')`), the chosen language (`session('locale')`), `regenerate()` on login, `invalidate()` on logout, "keep me logged in", `last_play_id` |
+| Middleware | `app/Http/Middleware/SetLocale.php` (added to the `web` group), `EnsureOwner.php` (alias `owner`, used as `owner:deck` and `owner:play`), plus `auth`, `guest` and `throttle`; registered in `bootstrap/app.php` |
+| Authentication | Manual login with `Auth::attempt` on username or email, `Auth::login` after registering, logout, remember me, rate limiting with `RateLimiter`, `current_password` check, hashed passwords |
+
+## Database
+
+| Table | What it holds |
+|---|---|
+| `users` | Account: username, name, email, password |
+| `profiles` | One per user: campus, major, bio, language |
+| `decks` | Uploaded slides, their text and the generated game pack; belongs to a user |
+| `plays` | One per game: token, status (`playing` / `finished`), score, stars, per-computer results; belongs to a user and a deck |
+
+## API (called by the game in the browser)
+
+The play page loads `public/game/index.html?play=TOKEN`. The token, made when the
+user presses Play, stands in for the login.
+
+| Route | Does |
+|---|---|
+| `GET /api/plays/{token}` | The game pack: `{id, deck, language, items, player}`, same format as the game's `data/sample_pack.json`. 410 once the game is finished. |
+| `POST /api/plays/{token}/finish` | Body `{correct, total, results: [{room, mode, correct, total}]}`. Marks the game finished, returns `{stars, history_url}`. |
 
 Item types: `definition {term, definition, slide}`, `sequence {title, steps[], slide}`,
 `category {groups: {name: [items]}, slide}`, `mcq {question, answer, distractors[], slide}`.
@@ -66,11 +99,12 @@ Item types: `definition {term, definition, slide}`, `sequence {title, steps[], s
 php artisan test
 ```
 
-Covers the parser, cleaner, validator, both extractors (Gemini through a faked HTTP
-client, so no key or network is needed) and the whole upload, review, publish and API flow.
+Covers the parser, cleaner, validator and both extractors, plus login with username
+or email, registration, the login limit, profiles, uploading and reviewing decks,
+other users being turned away, the play API and the history, and the language switch.
 
 ## Not done yet
 
 - PDF decks and picture-only slides (would need text from images).
 - Old .ppt files (save them as .pptx first).
-- Accounts and per-class sharing; anyone who can open the site can upload and publish.
+- Password reset by email.

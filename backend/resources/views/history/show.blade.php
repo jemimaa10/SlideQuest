@@ -1,0 +1,58 @@
+@extends('layouts.app')
+
+@section('title', $play->deck->title)
+
+@php
+    $modeNames = ['mcq' => 'Quick Quiz', 'term_match' => 'Term Match', 'order_up' => 'Order Up', 'sort' => 'Sort It Out', 'boss' => 'Boss Fight'];
+@endphp
+
+@section('content')
+    <p><a href="{{ route('history.index') }}">&larr; {{ __('app.nav.history') }}</a></p>
+
+    <section class="card result-hero">
+        <x-stars :count="$play->stars" size="lg" />
+        <h1>{{ $play->deck->title }}</h1>
+        <p class="big-score">{{ $play->correct }} / {{ $play->total }} <span class="muted">({{ $play->percent() }}%)</span></p>
+        <p class="muted small">{{ __('app.history.played_on', ['date' => $play->finished_at->translatedFormat('l, d F Y H:i')]) }}</p>
+        <div class="row center-row">
+            <form method="post" action="{{ route('plays.store', $play->deck) }}">
+                @csrf
+                <button class="button button-play">↻ {{ __('app.history.play_again') }}</button>
+            </form>
+            <a class="button" href="{{ route('decks.show', $play->deck) }}">{{ __('app.history.open_deck') }}</a>
+        </div>
+    </section>
+
+    <section class="card">
+        <h2>{{ __('app.history.per_computer') }}</h2>
+        <table class="list">
+            <thead>
+                <tr><th>{{ __('app.history.room') }}</th><th>{{ __('app.history.mode') }}</th><th>{{ __('app.history.score') }}</th></tr>
+            </thead>
+            <tbody>
+                @forelse ($play->results ?? [] as $row)
+                    @php $pct = $row['total'] > 0 ? round($row['correct'] / $row['total'] * 100) : 0; @endphp
+                    <tr>
+                        <td>{{ $row['room'] }}</td>
+                        <td>{{ $modeNames[$row['mode']] ?? $row['mode'] }}</td>
+                        <td>
+                            <div class="score">
+                                <div class="bar"><span style="width: {{ $pct }}%"></span></div>
+                                {{ $row['correct'] }}/{{ $row['total'] }}
+                            </div>
+                        </td>
+                    </tr>
+                @empty
+                    <tr><td colspan="3" class="muted">{{ __('app.history.no_details') }}</td></tr>
+                @endforelse
+            </tbody>
+        </table>
+    </section>
+
+    <div class="row danger-zone">
+        <form method="post" action="{{ route('history.destroy', $play) }}" onsubmit="return confirm(@js(__('app.history.confirm_delete')))">
+            @csrf @method('DELETE')
+            <button class="button button-danger">{{ __('app.history.delete') }}</button>
+        </form>
+    </div>
+@endsection

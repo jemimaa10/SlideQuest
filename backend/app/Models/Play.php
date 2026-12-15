@@ -1,0 +1,100 @@
+<?php
+
+namespace App\Models;
+
+use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Support\Str;
+
+/**
+ * One game played on a deck. Starts as "playing"; the game sends the result and
+ * it becomes "finished", which puts it in the user's history.
+ *
+ * @property int $id
+ * @property int $user_id
+ * @property int $deck_id
+ * @property string $token
+ * @property string $status
+ * @property int $correct
+ * @property int $total
+ * @property int $stars
+ * @property array|null $results
+ * @property \Illuminate\Support\Carbon|null $finished_at
+ */
+class Play extends Model
+{
+    public const PLAYING = 'playing';
+    public const FINISHED = 'finished';
+
+    protected $fillable = ['user_id', 'deck_id', 'token', 'status', 'correct', 'total', 'stars', 'results', 'finished_at'];
+
+    protected $hidden = ['token'];
+
+    protected function casts(): array
+    {
+        return [
+            'results' => 'array',
+            'finished_at' => 'datetime',
+        ];
+    }
+
+    protected static function booted(): void
+    {
+        static::creating(function (Play $play) {
+            $play->token ??= Str::random(48);
+        });
+    }
+
+    public function user(): BelongsTo
+    {
+        return $this->belongsTo(User::class);
+    }
+
+    public function deck(): BelongsTo
+    {
+        return $this->belongsTo(Deck::class);
+    }
+
+    /** @param  Builder<Play>  $query */
+    public function scopeFinished(Builder $query): void
+    {
+        $query->where('status', self::FINISHED);
+    }
+
+    public function isFinished(): bool
+    {
+        return $this->status === self::FINISHED;
+    }
+
+    /** 0-100, rounded. */
+    public function percent(): int
+    {
+        return $this->total > 0 ? (int) round($this->correct / $this->total * 100) : 0;
+    }
+
+    /** Same rule as the game (scripts/pack_builder.gd, stars_for). */
+    public static function starsFor(int $correct, int $total): int
+    {
+        if ($total <= 0) {
+            return 0;
+        }
+        $ratio = $correct / $total;
+
+        return $ratio >= 0.9 ? 3 : ($ratio >= 0.6 ? 2 : 1);
+    }
+
+    /** Save the result the game sent; the play moves to the history. */
+    public function finish(int $correct, int $total, array $results): void
+    {
+        $correct = min($correct, $total);
+        $this->update([
+            'status' => self::FINISHED,
+            'correct' => $correct,
+            'total' => $total,
+            'stars' => self::starsFor($correct, $total),
+            'results' => array_values($results),
+            'finished_at' => now(),
+        ]);
+    }
+}

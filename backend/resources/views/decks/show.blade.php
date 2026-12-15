@@ -9,16 +9,14 @@
 @endif
 
 @section('content')
-    <p><a href="{{ route('decks.index') }}">&larr; All decks</a></p>
+    <p><a href="{{ route('decks.index') }}">&larr; {{ __('app.decks.my_decks') }}</a></p>
 
     @if ($deck->isWorking())
         <section class="card center">
             <h1>{{ $deck->title }}</h1>
-            <p class="working">Reading the slides and writing questions…</p>
-            <p class="muted small">
-                This page refreshes by itself. If it stays here, make sure the queue worker is running
-                (<code>php artisan queue:work</code>).
-            </p>
+            <div class="loader"></div>
+            <p class="working">{{ __('app.decks.working') }}</p>
+            <p class="muted small">{{ __('app.decks.working_hint') }}</p>
         </section>
     @elseif ($deck->status === \App\Models\Deck::FAILED)
         <section class="card">
@@ -27,11 +25,11 @@
             <div class="row">
                 <form method="post" action="{{ route('decks.retry', $deck) }}">
                     @csrf
-                    <button class="button button-primary">Try again</button>
+                    <button class="button button-primary">{{ __('app.decks.try_again') }}</button>
                 </form>
-                <form method="post" action="{{ route('decks.destroy', $deck) }}" onsubmit="return confirm('Delete this deck?')">
+                <form method="post" action="{{ route('decks.destroy', $deck) }}" onsubmit="return confirm(@js(__('app.decks.confirm_delete')))">
                     @csrf @method('DELETE')
-                    <button class="button">Delete</button>
+                    <button class="button">{{ __('app.decks.delete') }}</button>
                 </form>
             </div>
         </section>
@@ -43,32 +41,42 @@
             $questions = $deck->itemsOfType('mcq');
         @endphp
 
+        <section class="card play-banner">
+            <div>
+                <x-status-badge :status="$deck->status" />
+                <h1>{{ $deck->title }}</h1>
+                <p class="muted small">{{ __('app.decks.meta', ['file' => $deck->original_name, 'slides' => count($deck->slides ?? []), 'extractor' => $deck->extractor]) }}</p>
+                <p class="counts">
+                    {{ __('app.review.counts', ['d' => count($definitions), 's' => count($sequences), 'c' => count($categories), 'q' => count($questions)]) }}
+                </p>
+            </div>
+            @if ($deck->isPlayable())
+                <form method="post" action="{{ route('plays.store', $deck) }}">
+                    @csrf
+                    <button class="button button-play button-big">▶ {{ __('app.play.play_now') }}</button>
+                </form>
+            @endif
+        </section>
+
+        @if ($deck->plays->isNotEmpty())
+            <section class="card">
+                <h2>{{ __('app.decks.recent_plays') }}</h2>
+                @foreach ($deck->plays as $play)
+                    <a class="mini-row link-row" href="{{ route('history.show', $play) }}">
+                        <span>{{ $play->finished_at->translatedFormat('d M Y, H:i') }}</span>
+                        <span>{{ $play->correct }}/{{ $play->total }} <x-stars :count="$play->stars" size="sm" /></span>
+                    </a>
+                @endforeach
+            </section>
+        @endif
+
         <form method="post" action="{{ route('decks.update', $deck) }}" class="review">
             @csrf @method('PUT')
 
             <section class="card">
-                <div class="row between">
-                    <div>
-                        <span class="badge badge-{{ $deck->status }}">{{ $deck->status }}</span>
-                        <span class="muted small">from {{ $deck->original_name }} · {{ count($deck->slides ?? []) }} slides · {{ $deck->extractor }}</span>
-                    </div>
-                    @if ($deck->status === \App\Models\Deck::PUBLISHED)
-                        <a class="small" href="{{ url('/api/packs/'.$deck->id) }}" target="_blank">View game pack JSON</a>
-                    @endif
-                </div>
-                <label class="title-field">
-                    <span>Title shown in the game</span>
-                    <input type="text" name="title" value="{{ old('title', $deck->title) }}" required>
-                </label>
-                <p class="counts">
-                    {{ count($definitions) }} definitions · {{ count($sequences) }} sequences ·
-                    {{ count($categories) }} categories · {{ count($questions) }} questions
-                </p>
-                <p class="muted small">
-                    Check every item against the slides before publishing: AI can get facts wrong, and lecture
-                    slides are often just keywords. Fix what is wrong, tick <em>remove</em> on what is useless,
-                    and use the empty row at the end of each section to add your own.
-                </p>
+                <h2>{{ __('app.review.heading') }}</h2>
+                <x-field name="title" :label="__('app.review.title_in_game')" :value="$deck->title" required />
+                <p class="muted small">{{ __('app.review.intro') }}</p>
                 @if (! empty($deck->warnings))
                     <ul class="warnings">
                         @foreach ($deck->warnings as $warning)
@@ -79,23 +87,23 @@
             </section>
 
             <section class="card">
-                <h2>Definitions <span class="muted small">used by Term Match, Quick Quiz and the boss</span></h2>
+                <h2>{{ __('app.review.definitions') }} <span class="muted small">{{ __('app.review.definitions_hint') }}</span></h2>
                 @foreach (array_merge($definitions, [[]]) as $i => $item)
                     <div class="item {{ empty($item) ? 'item-new' : '' }}">
-                        <input class="w-term" name="definitions[{{ $i }}][term]" value="{{ $item['term'] ?? '' }}" placeholder="Term">
-                        <input class="w-grow" name="definitions[{{ $i }}][definition]" value="{{ $item['definition'] ?? '' }}" placeholder="Definition">
+                        <input class="w-term" name="definitions[{{ $i }}][term]" value="{{ $item['term'] ?? '' }}" placeholder="{{ __('app.review.term') }}">
+                        <input class="w-grow" name="definitions[{{ $i }}][definition]" value="{{ $item['definition'] ?? '' }}" placeholder="{{ __('app.review.definition') }}">
                         @include('decks.partials.slide-and-remove', ['group' => 'definitions', 'i' => $i, 'item' => $item])
                     </div>
                 @endforeach
             </section>
 
             <section class="card">
-                <h2>Sequences <span class="muted small">Order Up: one step per line, in the right order</span></h2>
+                <h2>{{ __('app.review.sequences') }} <span class="muted small">{{ __('app.review.sequences_hint') }}</span></h2>
                 @foreach (array_merge($sequences, [[]]) as $i => $item)
                     <div class="item {{ empty($item) ? 'item-new' : '' }}">
                         <div class="w-grow stack">
-                            <input name="sequences[{{ $i }}][title]" value="{{ $item['title'] ?? '' }}" placeholder="Process name">
-                            <textarea name="sequences[{{ $i }}][steps]" rows="4" placeholder="First step&#10;Second step&#10;Third step">{{ implode("\n", $item['steps'] ?? []) }}</textarea>
+                            <input name="sequences[{{ $i }}][title]" value="{{ $item['title'] ?? '' }}" placeholder="{{ __('app.review.process') }}">
+                            <textarea name="sequences[{{ $i }}][steps]" rows="4" placeholder="{{ __('app.review.steps_placeholder') }}">{{ implode("\n", $item['steps'] ?? []) }}</textarea>
                         </div>
                         @include('decks.partials.slide-and-remove', ['group' => 'sequences', 'i' => $i, 'item' => $item])
                     </div>
@@ -103,7 +111,7 @@
             </section>
 
             <section class="card">
-                <h2>Categories <span class="muted small">Sort It Out: one group per line, "Group: item, item, item"</span></h2>
+                <h2>{{ __('app.review.categories') }} <span class="muted small">{{ __('app.review.categories_hint') }}</span></h2>
                 @foreach (array_merge($categories, [[]]) as $i => $item)
                     @php
                         $groupLines = [];
@@ -119,14 +127,14 @@
             </section>
 
             <section class="card">
-                <h2>Questions <span class="muted small">Quick Quiz and the boss: the answer, then 2 or 3 wrong options, one per line</span></h2>
+                <h2>{{ __('app.review.questions') }} <span class="muted small">{{ __('app.review.questions_hint') }}</span></h2>
                 @foreach (array_merge($questions, [[]]) as $i => $item)
                     <div class="item {{ empty($item) ? 'item-new' : '' }}">
                         <div class="w-grow stack">
-                            <input name="questions[{{ $i }}][question]" value="{{ $item['question'] ?? '' }}" placeholder="Question">
+                            <input name="questions[{{ $i }}][question]" value="{{ $item['question'] ?? '' }}" placeholder="{{ __('app.review.question') }}">
                             <div class="row">
-                                <input class="w-grow" name="questions[{{ $i }}][answer]" value="{{ $item['answer'] ?? '' }}" placeholder="Right answer">
-                                <textarea class="w-grow" name="questions[{{ $i }}][distractors]" rows="3" placeholder="Wrong option&#10;Wrong option&#10;Wrong option">{{ implode("\n", $item['distractors'] ?? []) }}</textarea>
+                                <input class="w-grow" name="questions[{{ $i }}][answer]" value="{{ $item['answer'] ?? '' }}" placeholder="{{ __('app.review.answer') }}">
+                                <textarea class="w-grow" name="questions[{{ $i }}][distractors]" rows="3" placeholder="{{ __('app.review.distractors_placeholder') }}">{{ implode("\n", $item['distractors'] ?? []) }}</textarea>
                             </div>
                         </div>
                         @include('decks.partials.slide-and-remove', ['group' => 'questions', 'i' => $i, 'item' => $item])
@@ -135,20 +143,18 @@
             </section>
 
             <div class="actions">
-                <button type="submit" name="action" value="save" class="button">Save</button>
-                <button type="submit" name="action" value="publish" class="button button-primary">
-                    {{ $deck->status === \App\Models\Deck::PUBLISHED ? 'Save and keep published' : 'Save and publish' }}
-                </button>
+                <button type="submit" name="action" value="save" class="button">{{ __('app.review.save') }}</button>
+                <button type="submit" name="action" value="play" class="button button-play">▶ {{ __('app.review.save_and_play') }}</button>
             </div>
         </form>
 
         <section class="card">
-            <h2>Slides <span class="muted small">the text the items must come from</span></h2>
+            <h2>{{ __('app.review.slides') }} <span class="muted small">{{ __('app.review.slides_hint') }}</span></h2>
             @foreach ($deck->slides ?? [] as $slide)
                 <details class="slide">
-                    <summary><strong>Slide {{ $slide['number'] }}</strong> {{ $slide['title'] ?: '(no title)' }}</summary>
+                    <summary><strong>{{ __('app.review.slide') }} {{ $slide['number'] }}</strong> {{ $slide['title'] ?: __('app.review.no_title') }}</summary>
                     @if (empty($slide['lines']))
-                        <p class="muted small">No text (pictures only, or a section title).</p>
+                        <p class="muted small">{{ __('app.review.no_text') }}</p>
                     @else
                         <ul>
                             @foreach ($slide['lines'] as $line)
@@ -157,26 +163,20 @@
                         </ul>
                     @endif
                     @if (! empty($slide['notes']))
-                        <p class="muted small">Notes: {{ $slide['notes'] }}</p>
+                        <p class="muted small">{{ __('app.review.notes') }}: {{ $slide['notes'] }}</p>
                     @endif
                 </details>
             @endforeach
         </section>
 
         <div class="row danger-zone">
-            @if ($deck->status === \App\Models\Deck::PUBLISHED)
-                <form method="post" action="{{ route('decks.unpublish', $deck) }}">
-                    @csrf
-                    <button class="button">Unpublish</button>
-                </form>
-            @endif
-            <form method="post" action="{{ route('decks.retry', $deck) }}" onsubmit="return confirm('Generate again? Your edits will be replaced.')">
+            <form method="post" action="{{ route('decks.retry', $deck) }}" onsubmit="return confirm(@js(__('app.decks.confirm_regenerate')))">
                 @csrf
-                <button class="button">Generate again</button>
+                <button class="button">{{ __('app.decks.regenerate') }}</button>
             </form>
-            <form method="post" action="{{ route('decks.destroy', $deck) }}" onsubmit="return confirm('Delete this deck?')">
+            <form method="post" action="{{ route('decks.destroy', $deck) }}" onsubmit="return confirm(@js(__('app.decks.confirm_delete')))">
                 @csrf @method('DELETE')
-                <button class="button">Delete deck</button>
+                <button class="button button-danger">{{ __('app.decks.delete') }}</button>
             </form>
         </div>
     @endif

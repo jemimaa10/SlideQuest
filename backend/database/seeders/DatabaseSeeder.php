@@ -3,23 +3,17 @@
 namespace Database\Seeders;
 
 use App\Models\User;
-use Illuminate\Database\Console\Seeds\WithoutModelEvents;
 use Illuminate\Database\Seeder;
 
 class DatabaseSeeder extends Seeder
 {
-    use WithoutModelEvents;
-
-    /**
-     * Seed the application's database.
-     */
+    /** A demo account: log in as "demo" (or demo@slidequest.test) with the password "password". */
     public function run(): void
     {
-        // User::factory(10)->create();
-
-        User::factory()->create([
-            'name' => 'Test User',
-            'email' => 'test@example.com',
-        ]);
+        $user = User::firstOrCreate(
+            ['username' => 'demo'],
+            ['name' => 'Demo Student', 'email' => 'demo@slidequest.test', 'password' => 'password'],
+        );
+        $user->profile()->firstOrCreate([], ['institution' => 'BINUS University', 'major' => 'Computer Science', 'locale' => 'id']);
     }
 }

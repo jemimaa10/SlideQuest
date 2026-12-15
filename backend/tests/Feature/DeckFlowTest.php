@@ -3,21 +3,25 @@
 namespace Tests\Feature;
 
 use App\Models\Deck;
+use App\Models\User;
 use App\Support\MinimalPptx;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Storage;
 use Tests\TestCase;
 
-/** Upload -> generate -> review -> publish -> the game reads it. */
+/** Upload -> generate -> review: each user works on their own decks. */
 class DeckFlowTest extends TestCase
 {
     use RefreshDatabase;
+
+    private User $user;
 
     protected function setUp(): void
     {
         parent::setUp();
         Storage::fake('local');
+        $this->user = User::factory()->create();
     }
 
     private function upload(string $title = ''): Deck
@@ -26,7 +30,7 @@ class DeckFlowTest extends TestCase
         MinimalPptx::write($path, MinimalPptx::sampleSlides());
         $file = new UploadedFile($path, 'Stack and Queue.pptx', null, null, true);
 
-        $response = $this->post('/decks', ['deck' => $file, 'title' => $title]);
+        $response = $this->actingAs($this->user)->post('/decks', ['deck' => $file, 'title' => $title]);
 
         $deck = Deck::latest('id')->firstOrFail();
         $response->assertRedirect("/decks/{$deck->id}");
@@ -34,10 +38,17 @@ class DeckFlowTest extends TestCase
         return $deck;
     }
 
+    public function test_guests_are_sent_to_the_login_page(): void
+    {
+        $this->get('/decks')->assertRedirect('/login');
+        $this->get('/')->assertRedirect('/login');
+    }
+
     public function test_upload_generates_items_for_review(): void
     {
         $deck = $this->upload();
 
+        $this->assertSame($this->user->id, $deck->user_id);
         $this->assertSame(Deck::REVIEW, $deck->status);
         $this->assertSame('Stack and Queue', $deck->title);
         $this->assertSame('heuristic', $deck->extractor);
@@ -49,12 +60,13 @@ class DeckFlowTest extends TestCase
         // filler slides (agenda, thank you) give nothing
         $this->assertNotContains(2, array_column($deck->items(), 'slide'));
 
-        $this->get("/decks/{$deck->id}")->assertOk()->assertSee('Push')->assertSee('Save and publish');
+        $this->get("/decks/{$deck->id}")->assertOk()->assertSee('Push')->assertSee('Save and play');
     }
 
     public function test_rejects_files_that_are_not_pptx(): void
     {
-        $this->post('/decks', ['deck' => UploadedFile::fake()->create('slides.pdf', 10)])
+        $this->actingAs($this->user)
+            ->post('/decks', ['deck' => UploadedFile::fake()->create('slides.pdf', 10)])
             ->assertSessionHasErrors('deck');
         $this->assertSame(0, Deck::count());
     }
@@ -63,20 +75,20 @@ class DeckFlowTest extends TestCase
     {
         $file = UploadedFile::fake()->createWithContent('broken.pptx', 'not a zip');
 
-        $this->post('/decks', ['deck' => $file]);
+        $this->actingAs($this->user)->post('/decks', ['deck' => $file]);
 
         $deck = Deck::firstOrFail();
         $this->assertSame(Deck::FAILED, $deck->status);
         $this->assertStringContainsString('not a readable .pptx', $deck->error);
     }
 
-    public function test_review_edits_are_validated_then_published_for_the_game(): void
+    public function test_review_edits_are_validated_and_saved(): void
     {
         $deck = $this->upload('Session 5');
 
         $this->put("/decks/{$deck->id}", [
             'title' => 'DS Session 5',
-            'action' => 'publish',
+            'action' => 'save',
             'definitions' => [
                 ['term' => 'Stack', 'definition' => 'Last in, first out', 'slide' => 3],
                 ['term' => 'Push', 'definition' => 'Adds to the top', 'slide' => 3, 'remove' => '1'],
@@ -95,40 +107,59 @@ class DeckFlowTest extends TestCase
         ])->assertRedirect("/decks/{$deck->id}");
 
         $deck->refresh();
-        $this->assertSame(Deck::PUBLISHED, $deck->status);
+        $this->assertSame(Deck::READY, $deck->status);
+        $this->assertSame('DS Session 5', $deck->pack['deck']);
         $this->assertSame(['definition', 'sequence', 'category', 'mcq'], array_column($deck->items(), 'type'));
+        $this->assertSame(['Check if full', 'Increase top', 'Store the item'], $deck->items()[1]['steps']);
+        $this->assertSame(['Stack' => ['push', 'pop'], 'Queue' => ['enqueue', 'dequeue']], $deck->items()[2]['groups']);
         $this->assertStringContainsString('Made up', implode(' ', $deck->warnings));
-
-        $this->getJson('/api/packs')
-            ->assertOk()
-            ->assertJsonPath('0.id', $deck->id)
-            ->assertJsonPath('0.deck', 'DS Session 5')
-            ->assertJsonPath('0.items', 4);
-
-        $this->getJson("/api/packs/{$deck->id}")
-            ->assertOk()
-            ->assertJsonPath('deck', 'DS Session 5')
-            ->assertJsonPath('language', 'en')
-            ->assertJsonPath('items.0', ['type' => 'definition', 'term' => 'Stack', 'definition' => 'Last in, first out', 'slide' => 3])
-            ->assertJsonPath('items.1.steps', ['Check if full', 'Increase top', 'Store the item'])
-            ->assertJsonPath('items.2.groups', ['Stack' => ['push', 'pop'], 'Queue' => ['enqueue', 'dequeue']])
-            ->assertJsonPath('items.3.distractors', ['Queue', 'printer jobs']);
     }
 
-    public function test_unpublished_decks_are_hidden_from_the_game(): void
+    public function test_the_review_form_is_validated(): void
     {
         $deck = $this->upload();
 
-        $this->getJson('/api/packs')->assertOk()->assertExactJson([]);
-        $this->getJson("/api/packs/{$deck->id}")->assertNotFound();
+        $this->put("/decks/{$deck->id}", ['title' => '', 'definitions' => [['term' => 'X', 'slide' => 'abc']]])
+            ->assertSessionHasErrors(['title', 'definitions.0.slide']);
     }
 
-    public function test_publishing_needs_at_least_one_item(): void
+    public function test_playing_needs_at_least_one_item(): void
     {
         $deck = $this->upload();
 
-        $this->put("/decks/{$deck->id}", ['title' => 'Empty', 'action' => 'publish'])
+        $this->put("/decks/{$deck->id}", ['title' => 'Empty', 'action' => 'play'])
             ->assertSessionHasErrors('items');
         $this->assertSame(Deck::REVIEW, $deck->refresh()->status);
+    }
+
+    public function test_decks_can_be_searched_and_filtered(): void
+    {
+        $this->user->decks()->create(['title' => 'Stack and Queue', 'original_name' => 'a.pptx', 'file_path' => 'a', 'status' => Deck::READY]);
+        $this->user->decks()->create(['title' => 'Binary Trees', 'original_name' => 'b.pptx', 'file_path' => 'b', 'status' => Deck::FAILED]);
+
+        $this->actingAs($this->user)->get('/decks?q=stack')->assertSee('Stack and Queue')->assertDontSee('Binary Trees');
+        $this->get('/decks?status=failed')->assertSee('Binary Trees')->assertDontSee('Stack and Queue');
+        $this->get('/decks?status=nonsense')->assertSessionHasErrors('status');
+    }
+
+    public function test_a_deck_can_be_deleted(): void
+    {
+        $deck = $this->upload();
+
+        $this->delete("/decks/{$deck->id}")->assertRedirect('/decks');
+        $this->assertModelMissing($deck);
+    }
+
+    public function test_nobody_else_can_open_or_change_a_deck(): void
+    {
+        $deck = $this->upload();
+        $other = User::factory()->create();
+
+        $this->actingAs($other)->get("/decks/{$deck->id}")->assertNotFound();
+        $this->put("/decks/{$deck->id}", ['title' => 'Mine now'])->assertNotFound();
+        $this->delete("/decks/{$deck->id}")->assertNotFound();
+        $this->post("/decks/{$deck->id}/play")->assertNotFound();
+        $this->get('/decks')->assertDontSee('Stack and Queue');
+        $this->assertModelExists($deck);
     }
 }

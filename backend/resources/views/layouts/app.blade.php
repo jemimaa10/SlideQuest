@@ -1,31 +1,44 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="{{ str_replace('_', '-', app()->getLocale()) }}">
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>@yield('title', 'Decks') · SlideQuest</title>
+    <title>@yield('title') · SlideQuest</title>
     <link rel="stylesheet" href="{{ asset('css/slidequest.css') }}">
     @stack('head')
 </head>
-<body>
+<body class="@yield('body_class')">
     <header class="topbar">
-        <a href="{{ route('decks.index') }}" class="brand">SlideQuest</a>
-        <span class="tagline">Lecture slides to game packs</span>
+        <a href="{{ auth()->check() ? route('dashboard') : route('login') }}" class="brand">
+            <span class="brand-mark">SQ</span> SlideQuest
+        </a>
+        @auth
+            <nav class="nav">
+                <a href="{{ route('dashboard') }}" @class(['active' => request()->routeIs('dashboard')])>{{ __('app.nav.dashboard') }}</a>
+                <a href="{{ route('decks.index') }}" @class(['active' => request()->routeIs('decks.*', 'plays.*')])>{{ __('app.nav.decks') }}</a>
+                <a href="{{ route('history.index') }}" @class(['active' => request()->routeIs('history.*')])>{{ __('app.nav.history') }}</a>
+            </nav>
+        @endauth
+        <div class="topbar-right">
+            @include('partials.locale-switch')
+            @auth
+                <a href="{{ route('profile.edit') }}" class="user-chip" title="{{ __('app.nav.profile') }}">
+                    <span class="avatar">{{ mb_strtoupper(mb_substr(auth()->user()->name, 0, 1)) }}</span>
+                    {{ '@'.auth()->user()->username }}
+                </a>
+                <form method="post" action="{{ route('logout') }}">
+                    @csrf
+                    <button class="link-button">{{ __('app.nav.logout') }}</button>
+                </form>
+            @endauth
+        </div>
     </header>
 
     <main class="page">
-        @if (session('status'))
-            <p class="notice notice-ok">{{ session('status') }}</p>
-        @endif
-        @if ($errors->any())
-            <div class="notice notice-bad">
-                @foreach ($errors->all() as $error)
-                    <p>{{ $error }}</p>
-                @endforeach
-            </div>
-        @endif
-
+        @include('partials.flash')
         @yield('content')
     </main>
+
+    <footer class="footer muted small">{{ __('app.footer') }}</footer>
 </body>
 </html>
