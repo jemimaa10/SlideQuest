@@ -1,8 +1,9 @@
 # SlideQuest
 
-A Godot game that turns lecture slides into a short adventure in a campus
-building. You start in the lobby and explore the rooms (library, computer lab,
-classroom, server room, lounge and more). Every computer runs a mini game built
+A Godot game that turns lecture slides into a short adventure in a three-storey
+campus building. You start in the lobby and ride the escalators between floors
+to explore the rooms (library, cafe, computer lab, classroom, server room, roof
+garden and more). Every computer runs a mini game built
 from the slides; once all of them are done, the Exam Hall opens for the boss.
 A round radar in the corner points to the computers, and M opens the full map.
 
@@ -67,21 +68,41 @@ decides when a mode has too little content.
 
 ## Map format
 
-A building is one JSON file in `data/maps/` (see `cs_building.json`):
+A building is one JSON file in `data/maps/`. `cs_building.json` is made by
+`python tools/make_map.py` (add `--preview` for a picture of each floor), which
+draws rooms as shapes (rectangles, octagons, cut corners and unions of them),
+puts walls round them and windows on the outside, and checks that everything
+can be reached. Edit that script rather than the JSON.
 
-- `rows`: the map as text, one character per 32x32 tile.
-  `#` wall, `.` floor, `@` player start, `C` computer, `B` boss terminal,
+- `levels`: one entry per floor (`name`, `short` such as `2F`, `rows`), ground floor first.
+  `rows` is the floor as text, one character per 32x32 tile:
+  `#` wall, `.` floor, `D` doorway, `:` opening to the floor below (glass railing round it),
+  `^` / `V` escalator up / down, `@` player start, `C` computer, `B` boss terminal,
   `L` locked Exam Hall door, `n` a person (filled from `npcs`).
   Decorated walls: `W` window, `M` whiteboard, `T` TV, `K` clock, `O` poster, `E` glass entrance.
-  Props: `u` desk with PC, `k` desk, `t` table, `c` coffee table, `h` office chair, `g` bench, `q` armchair,
-  `S` bookshelf, `p` plant, `v` vending machine, `w` water dispenser, `r` reception counter,
-  `f` sofa, `x` server rack, `l` locker, `P` printer, `b` bin.
-  Desks (`u`, `k`, `C`, `B`), tables, benches, shelves, counters, sofas, racks, whiteboards,
-  glass entrances and the Exam Hall door join with the same kind next to them on a row
-  into one long piece.
-- `rooms`: name, rectangle `[x, y, w, h]`, floor type, and the game `mode` its computer runs.
-  A floor cell outside every room is drawn as a doorway.
+  Props: `u` desk with PC, `k` desk, `t` table, `c` coffee table, `h` office chair, `g` bench,
+  `q` armchair, `S` bookshelf, `p` plant, `v` vending machine, `w` water dispenser,
+  `r` counter, `m` espresso counter, `f` sofa, `x` server rack, `l` locker, `P` printer,
+  `b` bin, `a` round table, `j` planter, `Y` parasol table, `i` info screen.
+  Desks (`u`, `k`, `C`, `B`), tables, benches, shelves, counters, sofas, racks, planters,
+  whiteboards, glass entrances and the Exam Hall door join with the same kind next to them
+  on a row into one long piece.
+- `rooms`: name, `level`, `at` (any cell inside it: the room is the floor reachable from
+  there without crossing a wall or a doorway, so it can have any shape), floor type, the
+  game `mode` its computer runs, and optionally `label` (where the map prints its name).
+- `escalators`: `level` and `at` (top-left cell of a `^` or `V` footprint) and `to`
+  (`[level, x, y]` where the ride ends). Up escalators are boarded at their south end,
+  down ones at their north end.
 - `npcs`: who stands on the `n` cells of each room, and what they say.
+- `rugs`: `level`, `rect` `[x, y, w, h]` and `style` (`red`, `teal` or `gold`).
+
+In the game the floors sit side by side in one grid; the camera keeps to the floor
+the player is on, the radar shows how many computers wait upstairs and downstairs,
+and the full map (M) shows one floor at a time.
+
+Light and shadow come from `scripts/world_fx.gd` (ambient tone, ceiling lamps, sun
+shafts with dust under windows, glowing screens and machines, a vignette) and from
+the art: every prop casts a soft shadow (`assets/shadows.png`).
 
 A map for another major is another file with its own rooms and props.
 
@@ -91,8 +112,9 @@ A map for another major is another file with its own rooms and props.
 |---|---|
 | `scenes/main.tscn` | The only scene; everything else is built from code. |
 | `scripts/main.gd` | Loads the map, movement, computers, NPCs, Exam Hall door, HUD, title and end screens. |
+| `scripts/world_fx.gd` | Lighting and atmosphere: ambient tone, lamps, sun shafts, glows, vignette. |
 | `scripts/ui/` | The round radar, the full map view, and the circle mask shader. |
-| `data/maps/` | Building maps. |
+| `data/maps/` | Building maps (made by `tools/make_map.py`). |
 | `data/config.json` | Where the website runs, for the desktop build. |
 | `export_presets.cfg`, `tools/export_web.cmd` | The web export the website embeds. |
 | `backend/` | The Laravel website: accounts, slides to game packs, review, play, history. Hidden from Godot by `.gdignore`. |
@@ -134,7 +156,8 @@ Save a screenshot of a given screen and quit:
 <godot_console.exe> --path . -- --shot=shot.png --shot-mode=term_match
 ```
 
-Other options: `--shot-title`, `--shot-cell=X,Y` (stand somewhere first),
+Other options: `--shot-title`, `--shot-cell=X,Y[,LEVEL]` (stand somewhere first; level 0 is
+the ground floor), `--shot-ride` (ride the first escalator),
 `--shot-mode=order_up|sort|mcq|boss`, `--shot-result`, `--shot-map`,
 `--shot-toast`, `--shot-end`.
 

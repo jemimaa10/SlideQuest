@@ -1,0 +1,533 @@
+"""Build data/maps/cs_building.json: a three-storey campus building.
+
+Rooms are drawn as shapes (rectangles, octagons, cut corners, unions), walls go
+round them by themselves, and windows go on the outside walls. Then the map is
+checked: every floor cell belongs to a room, every computer, person and
+escalator can be reached from the start, and nothing blocks a doorway.
+
+Writes the map, and with --preview a picture of each floor in tools/previews/
+(not used by the game).
+
+Map characters (see README.md, "Map format"):
+  #  wall              .  floor            D  doorway        :  opening to the floor below
+  ^  escalator up      V  escalator down   @  start          C / B  computer / boss terminal
+  n  person            E / L  entrance / Exam Hall door      W M T K O  window, whiteboard, TV, clock, poster
+  and the props listed in PROPS below.
+
+Run from the project folder:  python tools/make_map.py [--preview]
+"""
+import json
+import sys
+from collections import deque
+from pathlib import Path
+
+W, H = 46, 30
+ROOT = Path(__file__).resolve().parent.parent
+OUT = ROOT / "data" / "maps" / "cs_building.json"
+
+PROPS = set("ukCBtchgqSpvwrfxlPbamjYi")
+WALL_DECOR = set("WMTKOEL")
+BLOCKING = PROPS | set("n#") | WALL_DECOR | set(":^V")
+
+
+# ---------------------------------------------------------------- shapes
+
+def rect(x, y, w, h):
+    return {(cx, cy) for cy in range(y, y + h) for cx in range(x, x + w)}
+
+
+def cut(cells, corners, size):
+    """Cut a staircase triangle of `size` off the named corners (nw, ne, sw, se)."""
+    xs = [c[0] for c in cells]
+    ys = [c[1] for c in cells]
+    x0, x1, y0, y1 = min(xs), max(xs), min(ys), max(ys)
+    out = set(cells)
+    for corner in corners:
+        for i in range(size):
+            for j in range(size - i):
+                x = x0 + j if "w" in corner else x1 - j
+                y = y0 + i if "n" in corner else y1 - i
+                out.discard((x, y))
+    return out
+
+
+def octagon(x, y, w, h, size):
+    return cut(rect(x, y, w, h), ("nw", "ne", "sw", "se"), size)
+
+
+# ---------------------------------------------------------------- one floor
+
+class Level:
+    def __init__(self, name, short):
+        self.name = name
+        self.short = short
+        self.grid = [[" "] * W for _ in range(H)]
+        self.rooms = []
+        self.doors = []
+
+    def room(self, name, floor, cells, mode=None, windows=True, label=None):
+        for x, y in cells:
+            self.grid[y][x] = "."
+        seed = min(cells, key=lambda c: (c[1], c[0]))
+        self.rooms.append({"name": name, "floor": floor, "cells": set(cells), "mode": mode,
+                           "windows": windows, "seed": seed, "label": label})
+
+    def door(self, x, y, w=1, h=1):
+        self.doors.extend(rect(x, y, w, h))
+
+    def walls(self):
+        floor = {(x, y) for y in range(H) for x in range(W) if self.grid[y][x] == "."}
+        for y in range(H):
+            for x in range(W):
+                if self.grid[y][x] != " ":
+                    continue
+                if any((x + dx, y + dy) in floor for dx in (-1, 0, 1) for dy in (-1, 0, 1)):
+                    self.grid[y][x] = "#"
+        # gaps between rooms that the outside cannot reach are solid wall, not holes
+        outside = {(x, y) for x in range(W) for y in (0, H - 1)} | {(x, y) for y in range(H) for x in (0, W - 1)}
+        outside = {c for c in outside if self.grid[c[1]][c[0]] == " "}
+        queue = deque(outside)
+        while queue:
+            x, y = queue.popleft()
+            for nx, ny in ((x + 1, y), (x - 1, y), (x, y + 1), (x, y - 1)):
+                if 0 <= nx < W and 0 <= ny < H and (nx, ny) not in outside and self.grid[ny][nx] == " ":
+                    outside.add((nx, ny))
+                    queue.append((nx, ny))
+        for y in range(H):
+            for x in range(W):
+                if self.grid[y][x] == " " and (x, y) not in outside:
+                    self.grid[y][x] = "#"
+        for x, y in self.doors:
+            assert self.grid[y][x] == "#", "%s: door at %s is not in a wall" % (self.short, (x, y))
+            self.grid[y][x] = "D"
+
+    def windows(self, every=3):
+        """Windows on walls with floor below and the outside above."""
+        for room in self.rooms:
+            if not room["windows"]:
+                continue
+            run = 0
+            for x, y in sorted(((x, y - 1) for x, y in room["cells"]), key=lambda c: (c[1], c[0])):
+                if not (0 <= y < H) or self.grid[y][x] != "#":
+                    continue
+                above = self.grid[y - 1][x] if y > 0 else " "
+                side_ok = self.grid[y][x - 1] in "#W" and self.grid[y][x + 1] in "#W"
+                if above == " " and side_ok:
+                    run += 1
+                    if run % every == 2:
+                        self.grid[y][x] = "W"
+
+    def put(self, x, y, text):
+        for i, ch in enumerate(text):
+            if ch == " ":
+                continue
+            cell = self.grid[y][x + i]
+            if ch in WALL_DECOR:
+                assert cell in "#W", "%s: %r at %s is not on a wall" % (self.short, ch, (x + i, y))
+            else:
+                assert cell == ".", "%s: %r at %s lands on %r" % (self.short, ch, (x + i, y), cell)
+            self.grid[y][x + i] = ch
+
+    def rows(self):
+        return ["".join(row).rstrip() or " " for row in self.grid]
+
+
+# ---------------------------------------------------------------- the building
+
+def ground_floor():
+    f = Level("Ground floor", "1F")
+    f.room("Atrium", "atrium", octagon(13, 5, 20, 12, 3))
+    f.room("Lobby", "lobby", cut(rect(15, 18, 16, 10), ("sw", "se"), 2), windows=False)
+    f.room("Library", "library", rect(2, 3, 10, 10) | rect(2, 13, 5, 6) | rect(2, 19, 12, 9), mode="term_match",
+           label=(6, 8))
+    f.room("Reading Nook", "study", rect(8, 14, 4, 4))
+    f.room("Cafe", "cafe", cut(rect(34, 3, 10, 11), ("ne",), 4))
+    f.room("Lounge", "lounge", cut(rect(32, 15, 12, 13), ("se",), 3))
+    f.door(21, 17, 4)      # atrium - lobby
+    f.door(12, 9, 1, 2)    # library - atrium
+    f.door(14, 23, 1, 2)   # library - lobby
+    f.door(7, 15, 1, 2)    # library - nook
+    f.door(33, 10, 1, 2)   # atrium - cafe
+    f.door(37, 14, 2)      # cafe - lounge
+    f.door(31, 21, 1, 2)   # lobby - lounge
+    f.walls()
+    f.windows()
+    f.put(21, 28, "EEEE")
+    # atrium: the escalator up, benches and planters round it
+    f.put(20, 7, "^^")
+    f.put(20, 8, "^^")
+    f.put(20, 9, "^^")
+    f.put(20, 10, "^^")
+    f.put(16, 5, "p")
+    f.put(29, 5, "p")
+    f.put(15, 13, "ggg")
+    f.put(28, 13, "ggg")
+    f.put(16, 15, "jjj")
+    f.put(27, 15, "jjj")
+    f.put(13, 8, "p")
+    f.put(32, 13, "p")
+    f.put(26, 8, "i")
+    # lobby: reception, waiting area, the way in
+    f.put(18, 19, "rrmrr")
+    f.put(20, 20, "n")
+    f.put(25, 22, "qqq")
+    f.put(26, 23, "c")
+    f.put(25, 24, "qqq")
+    f.put(16, 19, "p")
+    f.put(29, 19, "p")
+    f.put(17, 25, "v")
+    f.put(16, 23, "i")
+    f.put(22, 26, "@")
+    f.put(19, 27, "p")
+    f.put(26, 27, "p")
+    # library
+    f.put(3, 3, "SSSSSSSS")
+    f.put(3, 6, "ttt")
+    f.put(3, 7, "hhh")
+    f.put(7, 6, "ttt")
+    f.put(7, 7, "hhh")
+    f.put(3, 10, "SS")
+    f.put(7, 10, "SSSS")
+    f.put(9, 5, "n")
+    f.put(11, 3, "p")
+    f.put(2, 14, "S")
+    f.put(2, 16, "S")
+    f.put(4, 21, "kCk")
+    f.put(8, 20, "SSSS")
+    f.put(8, 23, "ttt")
+    f.put(8, 24, "hhh")
+    f.put(2, 27, "p")
+    f.put(13, 27, "p")
+    f.put(12, 20, "w")
+    # nook
+    f.put(9, 14, "tt")
+    f.put(9, 15, "qq")
+    f.put(11, 17, "p")
+    # cafe
+    f.put(35, 4, "rrmr")
+    f.put(36, 3, "n")
+    f.put(35, 7, "a")
+    f.put(38, 7, "a")
+    f.put(35, 10, "a")
+    f.put(38, 10, "a")
+    f.put(41, 9, "a")
+    f.put(43, 12, "v")
+    f.put(41, 12, "p")
+    # lounge
+    f.put(33, 17, "fff")
+    f.put(34, 19, "c")
+    f.put(38, 17, "fff")
+    f.put(39, 19, "c")
+    f.put(33, 23, "qtq")
+    f.put(37, 23, "qtq")
+    f.put(41, 20, "n")
+    f.put(43, 16, "w")
+    f.put(43, 23, "p")
+    f.put(32, 27, "b")
+    f.put(35, 14, "T")
+    return f
+
+
+def second_floor():
+    f = Level("Second floor", "2F")
+    f.room("Gallery", "gallery", octagon(13, 5, 20, 12, 3))
+    for x, y in octagon(16, 10, 14, 5, 2):
+        f.grid[y][x] = ":"
+    f.room("Computer Lab", "lab", cut(rect(2, 4, 10, 14), ("nw", "sw"), 3), mode="mcq")
+    f.room("Classroom", "classroom", rect(34, 3, 10, 9) | rect(34, 12, 5, 6), mode="order_up")
+    f.room("Corridor", "corridor", rect(13, 18, 18, 3), windows=False)
+    f.room("Terrace", "terrace", cut(rect(14, 22, 16, 6), ("sw", "se"), 2), windows=False)
+    f.room("Study Room", "study", cut(rect(32, 19, 12, 9), ("se",), 3))
+    f.door(12, 10, 1, 2)   # lab - gallery
+    f.door(33, 9, 1, 2)    # classroom - gallery
+    f.door(22, 17, 2)      # gallery - corridor
+    f.door(21, 21, 2)      # corridor - terrace
+    f.door(31, 19, 1, 2)   # corridor - study room
+    f.door(35, 18, 2)      # classroom - study room
+    f.walls()
+    f.windows()
+    # gallery: escalators either side of the opening
+    for y in range(5, 9):
+        f.put(18, y, "^^")
+    for y in range(6, 10):
+        f.put(26, y, "VV")
+    f.put(16, 6, "p")
+    f.put(29, 6, "p")
+    f.put(13, 9, "p")
+    f.put(32, 13, "p")
+    f.put(14, 14, "gg")
+    f.put(30, 14, "gg")
+    f.put(23, 5, "i")
+    # computer lab
+    f.put(6, 3, "MMM")
+    f.put(4, 7, "uuuuuu")
+    f.put(4, 8, "hhhhhh")
+    f.put(4, 11, "uuCuuu")
+    f.put(4, 12, "hhhhhh")
+    f.put(4, 15, "uuuuuu")
+    f.put(4, 16, "hhhhhh")
+    f.put(11, 4, "P")
+    f.put(11, 17, "b")
+    f.put(2, 10, "p")
+    # classroom
+    f.put(36, 2, "MMMM")
+    f.put(36, 4, "kCk")
+    f.put(41, 4, "n")
+    f.put(35, 7, "kk")
+    f.put(35, 8, "hh")
+    f.put(38, 7, "kk")
+    f.put(38, 8, "hh")
+    f.put(41, 7, "kk")
+    f.put(41, 8, "hh")
+    f.put(35, 10, "kk")
+    f.put(35, 11, "hh")
+    f.put(38, 10, "kk")
+    f.put(38, 11, "hh")
+    f.put(41, 10, "kk")
+    f.put(41, 11, "hh")
+    f.put(34, 14, "SS")
+    f.put(37, 16, "p")
+    f.put(43, 3, "p")
+    # corridor
+    f.put(13, 18, "p")
+    f.put(30, 18, "w")
+    f.put(25, 20, "v")
+    f.put(17, 17, "O")
+    f.put(27, 17, "K")
+    # terrace
+    f.put(16, 23, "Y")
+    f.put(26, 23, "Y")
+    f.put(15, 26, "jjjj")
+    f.put(25, 26, "jjjj")
+    f.put(20, 25, "a")
+    f.put(23, 25, "a")
+    f.put(14, 22, "p")
+    f.put(29, 22, "p")
+    # study room
+    f.put(33, 21, "ttt")
+    f.put(33, 22, "qqq")
+    f.put(38, 21, "ttt")
+    f.put(38, 22, "qqq")
+    f.put(33, 25, "ttt")
+    f.put(33, 26, "qqq")
+    f.put(43, 19, "S")
+    f.put(43, 20, "S")
+    f.put(38, 25, "l l")
+    f.put(32, 19, "p")
+    return f
+
+
+def third_floor():
+    f = Level("Third floor", "3F")
+    f.room("Exam Hall", "exam", octagon(14, 2, 18, 10, 3), mode="boss")
+    f.room("Sky Gallery", "gallery", cut(rect(14, 13, 18, 8), ("sw", "se"), 3), windows=False)
+    for x, y in cut(rect(24, 15, 6, 4), ("se",), 2):
+        f.grid[y][x] = ":"
+    f.room("Server Room", "server", cut(rect(2, 6, 11, 12), ("nw", "sw"), 3), mode="sort")
+    f.room("Roof Garden", "terrace", cut(rect(33, 8, 11, 15), ("ne", "sw"), 4))
+    f.door(13, 15, 1, 2)   # server - gallery
+    f.door(32, 16, 1, 2)   # gallery - garden
+    f.walls()
+    f.windows()
+    f.put(22, 12, "LL")
+    f.put(17, 12, "O")
+    f.put(27, 12, "K")
+    # sky gallery
+    for y in range(14, 18):
+        f.put(16, y, "VV")
+    f.put(14, 13, "p")
+    f.put(31, 13, "p")
+    f.put(20, 19, "gg")
+    f.put(23, 13, "i")
+    # exam hall
+    f.put(21, 3, "kBk")
+    f.put(17, 6, "k k k")
+    f.put(17, 7, "h h h")
+    f.put(24, 6, "k k k")
+    f.put(24, 7, "h h h")
+    f.put(17, 9, "k k k")
+    f.put(17, 10, "h h h")
+    f.put(24, 9, "k k k")
+    f.put(24, 10, "h h h")
+    f.put(17, 2, "p")
+    f.put(28, 2, "p")
+    f.put(20, 1, "MMMMMM")
+    # server room
+    f.put(5, 7, "xx xx")
+    f.put(5, 9, "xx xx")
+    f.put(5, 11, "xx xx")
+    f.put(10, 8, "x")
+    f.put(10, 11, "x")
+    f.put(4, 14, "l l l")
+    f.put(9, 15, "kC")
+    f.put(8, 13, "n")
+    f.put(12, 6, "P")
+    f.put(11, 17, "b")
+    # roof garden
+    f.put(35, 9, "jjjj")
+    f.put(34, 12, "Y")
+    f.put(40, 12, "Y")
+    f.put(36, 15, "a")
+    f.put(40, 16, "a")
+    f.put(34, 19, "gg")
+    f.put(39, 20, "jjj")
+    f.put(43, 13, "p")
+    f.put(43, 18, "p")
+    f.put(37, 21, "p")
+    f.put(41, 14, "n")
+    return f
+
+
+LEVELS = [ground_floor(), second_floor(), third_floor()]
+
+ESCALATORS = [
+    # the footprint's top-left cell, and where the ride ends on the other floor
+    {"level": 0, "at": [20, 7], "to": [1, 23, 9]},
+    {"level": 1, "at": [26, 6], "to": [0, 23, 11]},
+    {"level": 1, "at": [18, 5], "to": [2, 20, 15]},
+    {"level": 2, "at": [16, 14], "to": [1, 21, 9]},
+]
+
+NPCS = [
+    {"room": "Lobby", "sprite": 0, "name": "Receptionist",
+     "line": "Welcome! Four computers are spread over three floors; take the escalators in the atrium. Then the Exam Hall on 3F opens. Press M for the map."},
+    {"room": "Library", "sprite": 1, "name": "Librarian",
+     "line": "Quiet please... the computer by the south shelves matches terms with their meanings."},
+    {"room": "Lounge", "sprite": 2, "name": "Student",
+     "line": "I always review the slides it tells me to. The boss is way easier after."},
+    {"room": "Server Room", "sprite": 3, "name": "IT Staff",
+     "line": "Careful with the cables. That terminal sorts things into the right bins."},
+    {"room": "Cafe", "sprite": 4, "name": "Barista",
+     "line": "Coffee's on the house for anyone who beats the exam boss upstairs."},
+    {"room": "Classroom", "sprite": 5, "name": "Professor",
+     "line": "Put the steps in the right order on my computer, and you'll be ready for the exam."},
+]
+
+RUGS = [
+    {"level": 0, "rect": [24, 21, 5, 5], "style": "teal"},
+    {"level": 0, "rect": [32, 16, 9, 5], "style": "red"},
+    {"level": 0, "rect": [34, 6, 6, 6], "style": "gold"},
+    {"level": 0, "rect": [2, 5, 9, 4], "style": "red"},
+    {"level": 1, "rect": [32, 20, 10, 4], "style": "teal"},
+    {"level": 2, "rect": [19, 5, 9, 7], "style": "red"},
+]
+
+
+# ---------------------------------------------------------------- checks
+
+def check():
+    problems = []
+    for li, level in enumerate(LEVELS):
+        grid = level.grid
+        owner = {}
+        for ri, room in enumerate(level.rooms):
+            seen = {tuple(room["seed"])}
+            queue = deque(seen)
+            while queue:
+                x, y = queue.popleft()
+                for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+                    nx, ny = x + dx, y + dy
+                    if (nx, ny) in seen or not (0 <= nx < W and 0 <= ny < H):
+                        continue
+                    if grid[ny][nx] in "#WMTKOEL D":
+                        continue
+                    seen.add((nx, ny))
+                    queue.append((nx, ny))
+            for cell in seen:
+                if cell in owner:
+                    problems.append("%s: %s and %s share %s (missing wall or door?)" % (level.short, level.rooms[owner[cell]]["name"], room["name"], cell))
+                owner[cell] = ri
+        for y in range(H):
+            for x in range(W):
+                if grid[y][x] not in "#WMTKOEL D" and (x, y) not in owner:
+                    problems.append("%s: %s belongs to no room" % (level.short, (x, y)))
+        for x, y in level.doors:
+            sides = {owner.get(c) for c in ((x - 1, y), (x + 1, y), (x, y - 1), (x, y + 1))} - {None}
+            if len(sides) < 2:
+                problems.append("%s: door %s does not join two rooms" % (level.short, (x, y)))
+
+    # reachability from the start, riding escalators, boss door open
+    def walkable(li, x, y):
+        return 0 <= x < W and 0 <= y < H and LEVELS[li].grid[y][x] not in BLOCKING or LEVELS[li].grid[y][x] == "L"
+
+    start = next((li, x, y) for li, lv in enumerate(LEVELS) for y in range(H) for x in range(W) if lv.grid[y][x] == "@")
+    seen = {start}
+    queue = deque([start])
+    rides = {}
+    for esc in ESCALATORS:
+        li, (ax, ay) = esc["level"], esc["at"]
+        ch = LEVELS[li].grid[ay][ax]
+        entry_y = ay + 4 if ch == "^" else ay - 1
+        for ex in (ax, ax + 1):
+            rides[(li, ex, entry_y)] = tuple(esc["to"])
+        tl, tx, ty = esc["to"]
+        if not walkable(tl, tx, ty):
+            problems.append("escalator at %s %s ends on a blocked cell" % (LEVELS[li].short, esc["at"]))
+    while queue:
+        li, x, y = queue.popleft()
+        nexts = [(li, x + 1, y), (li, x - 1, y), (li, x, y + 1), (li, x, y - 1)]
+        if (li, x, y) in rides:
+            nexts.append(rides[(li, x, y)])
+        for n in nexts:
+            if n not in seen and walkable(*n):
+                seen.add(n)
+                queue.append(n)
+    for li, level in enumerate(LEVELS):
+        for y in range(H):
+            for x in range(W):
+                ch = level.grid[y][x]
+                if ch in "CBn" and not any((li, x + dx, y + dy) in seen for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1))):
+                    problems.append("%s: %r at %s cannot be reached" % (level.short, ch, (x, y)))
+                if ch in ".D@" and (li, x, y) not in seen:
+                    problems.append("%s: floor %s cannot be reached" % (level.short, (x, y)))
+    for key in rides:
+        if key not in seen:
+            problems.append("%s: escalator entry %s cannot be reached" % (LEVELS[key[0]].short, key[1:]))
+    return problems
+
+
+def preview():
+    from PIL import Image, ImageDraw
+    colors = {"#": (103, 95, 82), ".": (215, 200, 170), "D": (240, 225, 190), ":": (30, 34, 44), " ": (37, 42, 53),
+              "^": (90, 200, 120), "V": (220, 90, 80), "v": (200, 60, 60), "C": (242, 193, 78), "B": (229, 83, 75), "n": (79, 143, 201),
+              "@": (255, 255, 255), "W": (140, 200, 235), "E": (140, 200, 235), "L": (180, 60, 50)}
+    s = 12
+    for level in LEVELS:
+        img = Image.new("RGB", (W * s, H * s))
+        d = ImageDraw.Draw(img)
+        for y, row in enumerate(level.grid):
+            for x, ch in enumerate(row):
+                d.rectangle([x * s, y * s, x * s + s - 1, y * s + s - 1], fill=colors.get(ch, (150, 110, 80)))
+        for room in level.rooms:
+            xs = [c[0] for c in room["cells"]]
+            ys = [c[1] for c in room["cells"]]
+            d.text(((min(xs) + max(xs)) / 2 * s - 20, (min(ys) + 0.2) * s), room["name"], fill=(20, 20, 20))
+        folder = ROOT / "tools" / "previews"
+        folder.mkdir(exist_ok=True)
+        (folder / ".gdignore").touch()   # keep Godot from importing the pictures
+        img.save(folder / ("map_preview_%s.png" % level.short))
+
+
+def main():
+    problems = check()
+    for p in problems:
+        print("PROBLEM:", p)
+    data = {
+        "name": "Computer Science Building",
+        "levels": [{"name": lv.name, "short": lv.short, "rows": lv.rows()} for lv in LEVELS],
+        "rooms": [dict({"name": r["name"], "level": li, "at": list(r["seed"]), "floor": r["floor"], "mode": r["mode"]},
+                       **({"label": list(r["label"])} if r["label"] else {}))
+                  for li, lv in enumerate(LEVELS) for r in lv.rooms],
+        "escalators": ESCALATORS,
+        "npcs": NPCS,
+        "rugs": RUGS,
+    }
+    OUT.write_text(json.dumps(data, indent=1))
+    if "--preview" in sys.argv:
+        preview()
+    print("wrote %s (%d problems)" % (OUT.relative_to(ROOT), len(problems)))
+    return 1 if problems else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

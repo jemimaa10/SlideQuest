@@ -65,12 +65,9 @@ func _run() -> void:
 	quit(failures)
 
 
+## Reachable from the start on foot, riding escalators between floors.
 func _reachable(main: Node, station: Vector2i) -> bool:
-	for d in main.DIRS:
-		var next: Vector2i = station + d
-		if main._walkable(next) and (next == main.player_cell or not main.astar.get_id_path(main.player_cell, next).is_empty()):
-			return true
-	return false
+	return main.can_reach(station)
 
 
 func _fail(message: String) -> void:

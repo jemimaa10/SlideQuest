@@ -2,9 +2,12 @@ extends Node2D
 ## SlideQuest: walk around a campus building, use the computers (each one runs
 ## a game mode built from the lecture slides), then beat the boss in the Exam Hall.
 ##
-## The building comes from data/maps/*.json: text rows for walls and props,
-## room rectangles for floors and names, and NPCs. Tiles are looked up by name
-## in assets/tiles.json, so the art can change without touching this file.
+## The building comes from data/maps/*.json (made by tools/make_map.py): one set
+## of text rows per floor, rooms found by flood fill from a cell inside each,
+## escalators between floors, NPCs and rugs. The floors are laid side by side in
+## one grid, LEVEL_GAP cells apart, so a cell names a place on any floor and the
+## camera keeps to the floor the player is on. Tiles are looked up by name in
+## assets/tiles.json, so the art can change without touching this file.
 
 const TILE := 32
 ## Walls and props are drawn this many pixels taller than their cell, rising over the cell above.
@@ -23,14 +26,21 @@ const MAP_PATH := "res://data/maps/cs_building.json"
 const TILES_INFO_PATH := "res://assets/tiles.json"
 ## Empty tiles around the minimap image, so the radar can look past the map edge.
 const MINIMAP_PAD := 24
+## Empty columns between floors in the combined grid.
+const LEVEL_GAP := 6
+const ESCALATOR_RIDE_TIME := 0.9
 
 const PackBuilder := preload("res://scripts/pack_builder.gd")
 const StationWindow := preload("res://scripts/station_window.gd")
 const Sfx := preload("res://scripts/sfx.gd")
 const Radar := preload("res://scripts/ui/radar.gd")
 const MapView := preload("res://scripts/ui/map_view.gd")
+const WorldFx := preload("res://scripts/world_fx.gd")
 const TILES_TEXTURE := preload("res://assets/tiles.png")
 const OBJECTS_TEXTURE := preload("res://assets/objects.png")
+const SHADOWS_TEXTURE := preload("res://assets/shadows.png")
+const ESCALATOR_UP := preload("res://assets/escalator_up.png")
+const ESCALATOR_DOWN := preload("res://assets/escalator_down.png")
 const PLAYER_TEXTURE := preload("res://assets/player.png")
 const NPC_TEXTURE := preload("res://assets/npcs.png")
 const STAR := preload("res://assets/ui/star.png")
@@ -52,12 +62,19 @@ const PROPS := {
 	"S": "shelf", "p": "plant", "v": "vending", "w": "water", "r": "counter",
 	"f": "sofa", "x": "rack", "l": "locker", "P": "printer", "b": "bin",
 	"C": "pc", "B": "boss",
+	"a": "round_table", "m": "espresso", "j": "planter", "Y": "parasol", "i": "kiosk",
 }
+## Escalator footprints: "^" carries you up (board at its south end), "V" down
+## (board at its north end). Which floor each one reaches is in the map's "escalators".
+const ESCALATOR_CHARS := ["^", "V"]
+## An opening onto the floor below, with a glass railing round it.
+const VOID_CHAR := ":"
+const DOOR_CHAR := "D"
 ## Props and wall decorations that join with the same group on their left and right
 ## into one long piece: their tiles end in _s (single), _l, _m or _r.
 const JOIN_GROUPS := {
 	"u": "desk", "k": "desk", "C": "desk", "B": "desk", "t": "table", "g": "bench",
-	"S": "shelf", "r": "counter", "f": "sofa", "x": "rack",
+	"S": "shelf", "r": "counter", "m": "counter", "f": "sofa", "x": "rack", "j": "planter",
 	"M": "board", "E": "entrance", "L": "boss_door",
 }
 ## Map characters for decorated wall faces.
@@ -72,7 +89,11 @@ const FLOOR_COLORS := {
 	"lobby": Color("#e7dccb"), "atrium": Color("#ddd5c7"), "library": Color("#b07b4c"),
 	"lab": Color("#d7b688"), "server": Color("#566070"), "classroom": Color("#c99a62"),
 	"lounge": Color("#b57d66"), "study": Color("#9db08c"), "exam": Color("#c8a273"),
+	"cafe": Color("#e3c9a8"), "gallery": Color("#d9d2c6"), "corridor": Color("#d8cfc0"),
+	"terrace": Color("#a87a52"),
 }
+const MINIMAP_VOID := Color("#1a1d26")
+const MINIMAP_ESCALATOR := Color("#7fd18b")
 const MINIMAP_WALL := Color("#675f52")
 const MINIMAP_DOOR := Color("#cfc3ad")
 const MODE_NAMES := {
@@ -85,21 +106,39 @@ const MODE_NAMES := {
 const DIRS: Array[Vector2i] = [Vector2i.LEFT, Vector2i.RIGHT, Vector2i.UP, Vector2i.DOWN]
 
 var map := {}
+## Every floor's rows side by side, LEVEL_GAP apart.
 var rows: Array = []
-## [{"name": String, "rect": Rect2i, "floor": String, "mode": String}]
+## [{"name": String, "short": String ("1F"), "rect": Rect2i in the combined grid}]
+var levels: Array = []
+var current_level := 0
+## [{"name", "level", "floor" (floor type), "mode", "cells": {cell: true}, "label": Vector2 (centre, in cells)}]
 var rooms: Array = []
+## cell -> index in rooms
+var room_of := {}
 var grid_size := Vector2i.ZERO
-## tile name -> [atlas source, atlas x]; source 0 is floors and shadows, 1 is walls and props
+## tile name -> [atlas source, atlas coords]: 0 floors, rugs and wall shade, 1 walls and
+## props, 2 prop shadows (named "~" + the prop's tile)
 var tile_index := {}
 var floor_variants := 1
 var ground: TileMapLayer
+var decals: TileMapLayer
 var shade: TileMapLayer
+var shadows: TileMapLayer
+## the openings to the floor below; unlit, so they read as a drop
+var pit: TileMapLayer
 ## Walls, props, the player and people are y-sorted together in here, so whoever is
 ## lower on screen is drawn in front.
 var world: Node2D
 var walls: TileMapLayer
 var props: TileMapLayer
 var astar := AStarGrid2D.new()
+## [{"cells": Array[Vector2i], "up": bool, "entry": Array[Vector2i], "to": Vector2i, "to_level": int, "sprite": Sprite2D}]
+var escalators: Array = []
+## footprint cell -> index in escalators
+var escalator_of := {}
+var riding := false
+var fade: ColorRect
+var fx: Node2D
 
 var player: Sprite2D
 var player_cell := Vector2i.ZERO
@@ -162,6 +201,10 @@ func _ready() -> void:
 	add_child(sfx)
 	_build_world()
 	_spawn_player()
+	fx = WorldFx.new()
+	fx.main = self
+	add_child(fx)
+	fx.build()
 	_build_minimap()
 	_build_hud()
 	window = StationWindow.new()
@@ -179,45 +222,120 @@ func _ready() -> void:
 func _load_tiles() -> void:
 	var info = JSON.parse_string(FileAccess.get_file_as_string(TILES_INFO_PATH))
 	floor_variants = int(info.get("floor_variants", 1))
-	var tiles: Array = info.get("tiles", [])
-	for i in tiles.size():
-		tile_index[tiles[i]] = [0, i]
-	var objects: Array = info.get("objects", [])
-	for i in objects.size():
-		tile_index[objects[i]] = [1, i]
+	var columns := int(info.get("columns", 1 << 20))
+	var lists := [info.get("tiles", []), info.get("objects", []), info.get("shadows", [])]
+	for source in lists.size():
+		var names: Array = lists[source]
+		for i in names.size():
+			var key: String = ("~" if source == 2 else "") + str(names[i])
+			tile_index[key] = [source, Vector2i(i % columns, i / columns)]
 
 
 func _load_map(file_path: String) -> void:
 	map = JSON.parse_string(FileAccess.get_file_as_string(file_path))
-	rows = map.get("rows", [])
-	grid_size = Vector2i(rows[0].length(), rows.size())
+	var level_defs: Array = map.get("levels", [{"name": "", "short": "", "rows": map.get("rows", [])}])
+	var height := 0
+	for def in level_defs:
+		height = maxi(height, def.rows.size())
+	rows.resize(height)
+	rows.fill("")
+	var x0 := 0
+	for def in level_defs:
+		var width := 0
+		for row in def.rows:
+			width = maxi(width, str(row).length())
+		for y in height:
+			var row: String = str(def.rows[y]) if y < def.rows.size() else ""
+			rows[y] = str(rows[y]).rpad(x0) + row.rpad(width)
+		levels.append({"name": str(def.get("name", "")), "short": str(def.get("short", "")),
+			"rect": Rect2i(x0, 0, width, height)})
+		x0 += width + LEVEL_GAP
+	for y in height:
+		rows[y] = str(rows[y]).rpad(x0 - LEVEL_GAP)
+	grid_size = Vector2i(x0 - LEVEL_GAP, height)
 	for room in map.get("rooms", []):
-		var r: Array = room.rect
+		var level := int(room.get("level", 0))
+		var at: Array = room.get("at", [0, 0])
 		rooms.append({
 			"name": str(room.name),
-			"rect": Rect2i(int(r[0]), int(r[1]), int(r[2]), int(r[3])),
+			"level": level,
 			"floor": str(room.floor),
 			"mode": str(room.mode) if room.get("mode") != null else "",
+			"seed": level_cell(level, Vector2i(int(at[0]), int(at[1]))),
+			"label_at": room.get("label", []),
 		})
+	_fill_rooms()
+
+
+## A cell given on one floor, as a cell of the combined grid.
+func level_cell(level: int, cell: Vector2i) -> Vector2i:
+	return cell + levels[level].rect.position
+
+
+func level_of(cell: Vector2i) -> int:
+	for i in levels.size():
+		if levels[i].rect.has_point(cell):
+			return i
+	return 0
+
+
+## Each room is the floor reachable from its seed without crossing a wall or a doorway.
+func _fill_rooms() -> void:
+	for index in rooms.size():
+		var room: Dictionary = rooms[index]
+		var cells := {}
+		var todo: Array[Vector2i] = [room.seed]
+		cells[room.seed] = true
+		var sum := Vector2.ZERO
+		while not todo.is_empty():
+			var cell: Vector2i = todo.pop_back()
+			sum += Vector2(cell)
+			room_of[cell] = index
+			for d in DIRS:
+				var next: Vector2i = cell + d
+				if cells.has(next) or room_of.has(next):
+					continue
+				var ch := _char_at(next)
+				if ch == " " or ch == DOOR_CHAR or _is_wall_char(ch):
+					continue
+				cells[next] = true
+				todo.append(next)
+		room["cells"] = cells
+		# the label goes on the room's cell nearest its centre (an L or C shape's
+		# centre can fall outside it)
+		var centre := sum / maxf(cells.size(), 1.0)
+		var best: Vector2i = room.seed
+		for cell in cells:
+			if Vector2(cell).distance_squared_to(centre) < Vector2(best).distance_squared_to(centre):
+				best = cell
+		room["label"] = Vector2(best) + Vector2(0.5, 0.5)
+		var label_at: Array = room.label_at
+		if label_at.size() == 2:
+			room["label"] = Vector2(level_cell(room.level, Vector2i(int(label_at[0]), int(label_at[1])))) + Vector2(0.5, 0.5)
 
 
 func _make_tile_set() -> TileSet:
 	var tile_set := TileSet.new()
 	tile_set.tile_size = Vector2i(TILE, TILE)
-	var flat := TileSetAtlasSource.new()
-	flat.texture = TILES_TEXTURE
-	flat.texture_region_size = Vector2i(TILE, TILE)
-	tile_set.add_source(flat, 0)
-	var tall := TileSetAtlasSource.new()
-	tall.texture = OBJECTS_TEXTURE
-	tall.texture_region_size = Vector2i(TILE, TILE + LIFT)
-	tile_set.add_source(tall, 1)
+	# a picture bigger than its cell is centred on it; the origin moves it back so
+	# its bottom sits on the cell's bottom edge
+	var sources := [
+		[TILES_TEXTURE, Vector2i(TILE, TILE), Vector2i.ZERO],
+		[OBJECTS_TEXTURE, Vector2i(TILE, TILE + LIFT), Vector2i(0, LIFT / 2)],
+		# shadows spill 8 px to each side and below: the prop's picture sits at (8, 0) in them
+		[SHADOWS_TEXTURE, Vector2i(TILE + 16, TILE + LIFT + 8), Vector2i(0, LIFT / 2 - 4)],
+	]
+	var atlases := []
+	for i in sources.size():
+		var atlas := TileSetAtlasSource.new()
+		atlas.texture = sources[i][0]
+		atlas.texture_region_size = sources[i][1]
+		tile_set.add_source(atlas, i)
+		atlases.append(atlas)
 	for entry in tile_index.values():
-		var source: TileSetAtlasSource = flat if entry[0] == 0 else tall
-		source.create_tile(Vector2i(entry[1], 0))
-		if entry[0] == 1:
-			# keep the bottom of the picture on the cell's bottom edge
-			source.get_tile_data(Vector2i(entry[1], 0), 0).texture_origin = Vector2i(0, LIFT / 2)
+		var atlas: TileSetAtlasSource = atlases[entry[0]]
+		atlas.create_tile(entry[1])
+		atlas.get_tile_data(entry[1], 0).texture_origin = sources[entry[0]][2]
 	return tile_set
 
 
@@ -225,12 +343,13 @@ func _make_tile_set() -> TileSet:
 
 func _build_world() -> void:
 	var tile_set := _make_tile_set()
-	ground = TileMapLayer.new()
-	ground.tile_set = tile_set
-	add_child(ground)
-	shade = TileMapLayer.new()
-	shade.tile_set = tile_set
-	add_child(shade)
+	# floor, rugs, wall shade and prop shadows lie flat; the rest is y-sorted in `world`
+	ground = _flat_layer(tile_set)
+	decals = _flat_layer(tile_set)
+	shade = _flat_layer(tile_set)
+	shadows = _flat_layer(tile_set)
+	pit = _flat_layer(tile_set)
+	pit.light_mask = 2
 	world = Node2D.new()
 	world.y_sort_enabled = true
 	add_child(world)
@@ -261,6 +380,15 @@ func _build_world() -> void:
 			if ch == " ":
 				astar.set_point_solid(cell, true)
 				continue
+			if ch == VOID_CHAR:
+				_set_tile(pit, cell, "void_0")
+				if _has_floor(cell + Vector2i.UP) and _char_at(cell + Vector2i.UP) != VOID_CHAR:
+					_set_tile(pit, cell, "void_edge")
+				var rail := _rail_mask(cell)
+				if rail != 0:
+					_set_tile(walls, cell, "rail_%d" % rail)
+				astar.set_point_solid(cell, true)
+				continue
 			if ch == "#":
 				_set_tile(walls, cell, _wall_tile(cell))
 				astar.set_point_solid(cell, true)
@@ -275,7 +403,12 @@ func _build_world() -> void:
 			_set_tile(ground, cell, _floor_tile(room, cell))
 			_add_floor_shade(cell)
 			if PROPS.has(ch):
-				_set_tile(props, cell, _prop_tile(cell))
+				var tile := _prop_tile(cell)
+				_set_tile(props, cell, tile)
+				if tile_index.has("~" + tile):
+					_set_tile(shadows, cell, "~" + tile)
+				astar.set_point_solid(cell, true)
+			if ch in ESCALATOR_CHARS:
 				astar.set_point_solid(cell, true)
 			match ch:
 				"@":
@@ -295,6 +428,159 @@ func _build_world() -> void:
 					var defs: Array = npc_defs.get(room.get("name", ""), [])
 					if not defs.is_empty():
 						_spawn_npc(cell, defs.pop_front())
+	_place_rugs()
+	_build_escalators()
+
+
+func _flat_layer(tile_set: TileSet) -> TileMapLayer:
+	var layer := TileMapLayer.new()
+	layer.tile_set = tile_set
+	# small chunks, so each is lit by only a few lights
+	layer.rendering_quadrant_size = 8
+	add_child(layer)
+	return layer
+
+
+## Which sides of an opening border floor: N=1 E=2 S=4 W=8 (where the railing stands).
+func _rail_mask(cell: Vector2i) -> int:
+	var mask := 0
+	var bits := [[Vector2i.UP, 1], [Vector2i.RIGHT, 2], [Vector2i.DOWN, 4], [Vector2i.LEFT, 8]]
+	for b in bits:
+		var ch := _char_at(cell + b[0])
+		if ch != VOID_CHAR and ch != " " and not _is_wall_char(ch):
+			mask |= b[1]
+	return mask
+
+
+## Rugs from the map: 9-piece pictures stretched over a rectangle of floor.
+func _place_rugs() -> void:
+	for rug in map.get("rugs", []):
+		var r: Array = rug.rect
+		var origin := level_cell(int(rug.get("level", 0)), Vector2i(int(r[0]), int(r[1])))
+		var w := int(r[2])
+		var h := int(r[3])
+		for dy in h:
+			for dx in w:
+				var v := "n" if dy == 0 else ("s" if dy == h - 1 else "")
+				var u := "w" if dx == 0 else ("e" if dx == w - 1 else "")
+				var piece := v + u if v + u != "" else "c"
+				var cell := origin + Vector2i(dx, dy)
+				if _has_floor(cell) and _char_at(cell) != VOID_CHAR:
+					_set_tile(decals, cell, "rug_%s_%s" % [rug.get("style", "red"), piece])
+
+
+## Escalator footprints from the rows, matched with where each ride ends.
+func _build_escalators() -> void:
+	for def in map.get("escalators", []):
+		var level := int(def.get("level", 0))
+		var at: Array = def.at
+		var top_left := level_cell(level, Vector2i(int(at[0]), int(at[1])))
+		var ch := _char_at(top_left)
+		if not ch in ESCALATOR_CHARS:
+			push_warning("No escalator at %s" % [at])
+			continue
+		var cells: Array[Vector2i] = []
+		var size := Vector2i.ZERO
+		while _char_at(top_left + Vector2i(size.x, 0)) == ch:
+			size.x += 1
+		while _char_at(top_left + Vector2i(0, size.y)) == ch:
+			size.y += 1
+		for dy in size.y:
+			for dx in size.x:
+				cells.append(top_left + Vector2i(dx, dy))
+		var up := ch == "^"
+		var entry: Array[Vector2i] = []
+		for dx in size.x:
+			entry.append(top_left + Vector2i(dx, size.y if up else -1))
+		var to: Array = def.to
+		var esc := {
+			"cells": cells, "up": up, "entry": entry, "size": size,
+			"to_level": int(to[0]), "to": level_cell(int(to[0]), Vector2i(int(to[1]), int(to[2]))),
+		}
+		var sprite := Sprite2D.new()
+		sprite.texture = ESCALATOR_UP if up else ESCALATOR_DOWN
+		sprite.hframes = 4
+		sprite.centered = false
+		sprite.position = Vector2(top_left) * TILE
+		sprite.offset = Vector2(0, -LIFT)
+		world.add_child(sprite)
+		esc["sprite"] = sprite
+		for cell in cells:
+			escalator_of[cell] = escalators.size()
+		escalators.append(esc)
+
+
+## Ride an escalator to the other floor: along the steps, fade, and arrive.
+func _ride(index: int) -> void:
+	var esc: Dictionary = escalators[index]
+	var start := player_cell
+	var dir := Vector2i.UP if esc.up else Vector2i.DOWN
+	riding = true
+	path.clear()
+	pending_target = NO_CELL
+	facing = Vector2(dir)
+	player.frame = 0
+	player.z_index = 1
+	sfx.play("door")
+	var steps: int = esc.size.y
+	var tween := create_tween()
+	tween.tween_property(player, "position", _cell_center(start + dir * (steps + 1)) - Vector2(0, 6 if esc.up else -6), ESCALATOR_RIDE_TIME)
+	tween.parallel().tween_property(fade, "color:a", 1.0, 0.3).set_delay(ESCALATOR_RIDE_TIME - 0.3)
+	await tween.finished
+	player.z_index = 0
+	player_cell = esc.to
+	player.position = _cell_center(player_cell)
+	_enter_level(esc.to_level)
+	camera.reset_smoothing()
+	_update_room()
+	var back := create_tween()
+	back.tween_property(fade, "color:a", 0.0, 0.35)
+	await back.finished
+	riding = false
+	show_toast("%s · %s" % [levels[current_level].short, levels[current_level].name], 2.0)
+
+
+## Keep the camera to one floor.
+func _enter_level(level: int) -> void:
+	current_level = level
+	var r: Rect2i = levels[level].rect
+	camera.limit_left = r.position.x * TILE
+	camera.limit_right = r.end.x * TILE
+	camera.limit_top = 0
+	camera.limit_bottom = r.end.y * TILE
+
+
+## Escalator footprint that an entry cell leads onto, walking in `dir`; -1 if none.
+func _escalator_from(cell: Vector2i, dir: Vector2i) -> int:
+	var index: int = escalator_of.get(cell + dir, -1)
+	if index < 0:
+		return -1
+	var esc: Dictionary = escalators[index]
+	if cell in esc.entry and dir == (Vector2i.UP if esc.up else Vector2i.DOWN):
+		return index
+	return -1
+
+
+## Can the player get next to `target` from where they stand, riding escalators if needed?
+## (The selftest uses this; walking itself only paths within a floor.)
+func can_reach(target: Vector2i) -> bool:
+	var seen := {player_cell: true}
+	var todo: Array[Vector2i] = [player_cell]
+	while not todo.is_empty():
+		var cell: Vector2i = todo.pop_back()
+		if _is_adjacent(cell, target) or cell == target:
+			return true
+		var nexts: Array[Vector2i] = []
+		for d in DIRS:
+			nexts.append(cell + d)
+		for esc in escalators:
+			if cell in esc.entry:
+				nexts.append(esc.to)
+		for next in nexts:
+			if not seen.has(next) and _walkable(next):
+				seen[next] = true
+				todo.append(next)
+	return false
 
 
 ## The map character at a cell; " " outside the map.
@@ -374,25 +660,28 @@ func _prop_tile(cell: Vector2i, base := "") -> String:
 
 
 func _floor_tile(room: Dictionary, cell: Vector2i) -> String:
-	if room.is_empty():
+	if room.is_empty() or _char_at(cell) == DOOR_CHAR:
 		return "floor_door_0"
 	return "floor_%s_%d" % [room.floor, _cell_hash(cell) % floor_variants]
 
 
+func _casts_shade(cell: Vector2i) -> bool:
+	var ch := _char_at(cell)
+	return _is_wall_char(ch) or ch == VOID_CHAR
+
+
 ## Shadow a wall casts on the floor below it and beside it.
 func _add_floor_shade(cell: Vector2i) -> void:
-	var mask := int(_is_wall_char(_char_at(cell + Vector2i.UP))) \
-		| int(_is_wall_char(_char_at(cell + Vector2i.LEFT))) << 1 \
-		| int(_is_wall_char(_char_at(cell + Vector2i.RIGHT))) << 2
+	var mask := int(_casts_shade(cell + Vector2i.UP)) \
+		| int(_casts_shade(cell + Vector2i.LEFT)) << 1 \
+		| int(_casts_shade(cell + Vector2i.RIGHT)) << 2
 	if mask != 0:
 		_set_tile(shade, cell, "shade_%d" % mask)
 
 
 func _room_at(cell: Vector2i) -> Dictionary:
-	for room in rooms:
-		if room.rect.has_point(cell):
-			return room
-	return {}
+	var index: int = room_of.get(cell, -1)
+	return rooms[index] if index >= 0 else {}
 
 
 func _set_tile(layer: TileMapLayer, cell: Vector2i, tile_name: String) -> void:
@@ -400,7 +689,7 @@ func _set_tile(layer: TileMapLayer, cell: Vector2i, tile_name: String) -> void:
 		push_warning("Missing tile: " + tile_name)
 		return
 	var entry: Array = tile_index[tile_name]
-	layer.set_cell(cell, entry[0], Vector2i(entry[1], 0))
+	layer.set_cell(cell, entry[0], entry[1])
 
 
 func _walkable(cell: Vector2i) -> bool:
@@ -455,12 +744,9 @@ func _spawn_player() -> void:
 	camera = Camera2D.new()
 	camera.position_smoothing_enabled = true
 	camera.position_smoothing_speed = 8.0
-	camera.limit_left = 0
-	camera.limit_top = 0
-	camera.limit_right = grid_size.x * TILE
-	camera.limit_bottom = grid_size.y * TILE
 	player.add_child(camera)
 	camera.make_current()
+	_enter_level(level_of(player_cell))
 
 
 ## Player position in tiles (cell + 0.5 at the centre of a cell), for the radar.
@@ -471,7 +757,10 @@ func player_tile() -> Vector2:
 func _process(_delta: float) -> void:
 	if radar:
 		radar.refresh()
-	if not started or moving or window.visible or end_layer or map_layer.visible:
+	var frame := int(Time.get_ticks_msec() / 110.0) % 4
+	for esc in escalators:
+		esc.sprite.frame = frame
+	if not started or moving or riding or window.visible or end_layer or map_layer.visible:
 		return
 	var dir := _input_dir()
 	if dir != Vector2i.ZERO:
@@ -480,7 +769,10 @@ func _process(_delta: float) -> void:
 		pending_target = NO_CELL
 		facing = Vector2(dir)
 		var next := player_cell + dir
-		if _walkable(next):
+		var esc := _escalator_from(player_cell, dir)
+		if esc >= 0:
+			_ride(esc)
+		elif _walkable(next):
 			_step_to(next)
 		elif dir.x != 0:
 			player.flip_h = dir.x < 0
@@ -533,7 +825,7 @@ func _update_room() -> void:
 	if room.is_empty() or room.name == current_room:
 		return
 	current_room = room.name
-	room_label.text = current_room
+	room_label.text = "%s · %s" % [levels[room.level].short, current_room] if levels.size() > 1 else current_room
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -547,7 +839,7 @@ func _unhandled_input(event: InputEvent) -> void:
 			_toggle_map()
 			get_viewport().set_input_as_handled()
 			return
-	if not started or window.visible or end_layer or map_layer.visible:
+	if not started or riding or window.visible or end_layer or map_layer.visible:
 		return
 	if event is InputEventKey and event.pressed and not event.echo:
 		if event.physical_keycode in [KEY_E, KEY_SPACE, KEY_ENTER]:
@@ -560,13 +852,16 @@ func _unhandled_input(event: InputEvent) -> void:
 
 
 func _is_interactable(cell: Vector2i) -> bool:
-	return stations.has(cell) or npcs.has(cell)
+	return stations.has(cell) or npcs.has(cell) or escalator_of.has(cell)
 
 
 ## Click or tap: walk to a floor cell, or walk next to a computer or person and use it.
 func _on_click(world_pos: Vector2) -> void:
 	var cell := ground.local_to_map(ground.to_local(world_pos))
 	if not astar.region.has_point(cell):
+		return
+	if escalator_of.has(cell):
+		_walk_to_escalator(escalator_of[cell])
 		return
 	if _is_interactable(cell):
 		if _is_adjacent(player_cell, cell):
@@ -594,6 +889,27 @@ func _on_click(world_pos: Vector2) -> void:
 		pending_target = NO_CELL
 
 
+## Walk to the boarding end of an escalator, then ride it.
+func _walk_to_escalator(index: int) -> void:
+	var esc: Dictionary = escalators[index]
+	var dir := Vector2i.UP if esc.up else Vector2i.DOWN
+	if player_cell in esc.entry:
+		_ride(index)
+		return
+	var best: Array[Vector2i] = []
+	for cell in esc.entry:
+		if not _walkable(cell):
+			continue
+		var route := astar.get_id_path(player_cell, cell)
+		if not route.is_empty() and (best.is_empty() or route.size() < best.size()):
+			best = route
+	if best.is_empty():
+		return
+	best.remove_at(0)
+	path = best
+	pending_target = best[-1] + dir if not best.is_empty() else player_cell + dir
+
+
 func _is_adjacent(a: Vector2i, b: Vector2i) -> bool:
 	return absi(a.x - b.x) + absi(a.y - b.y) == 1
 
@@ -606,7 +922,14 @@ func _adjacent_interactable(cell: Vector2i) -> Vector2i:
 
 
 func _interact(cell: Vector2i) -> void:
-	if stations.has(cell):
+	if escalator_of.has(cell):
+		var index: int = escalator_of[cell]
+		var esc: Dictionary = escalators[index]
+		if player_cell in esc.entry:
+			_ride(index)
+		else:
+			_walk_to_escalator(index)
+	elif stations.has(cell):
 		_open_station(cell)
 	elif npcs.has(cell):
 		var npc: Dictionary = npcs[cell]
@@ -640,6 +963,7 @@ func _on_station_finished(correct: int, total: int) -> void:
 		markers[active_station].visible = false
 		if not station.boss:
 			_set_tile(props, active_station, _prop_tile(active_station, "pc_done"))
+			fx.station_done(active_station)
 			var left := computers_left()
 			if left == 0:
 				_open_boss_door()
@@ -672,6 +996,7 @@ func _open_boss_door() -> void:
 	for cell in stations:
 		if stations[cell].boss:
 			markers[cell].visible = true
+	fx.boss_door_opened()
 	sfx.play("door")
 	show_toast("All computers done! The Exam Hall is open. Go beat the boss.", 5.0)
 
@@ -684,7 +1009,8 @@ func blips() -> Array:
 		var color := BLIP_DONE if station.done else BLIP_TODO
 		if station.boss:
 			color = BLIP_DONE if station.done else (BLIP_BOSS if boss_open else BLIP_LOCKED)
-		list.append({"tile": Vector2(cell) + Vector2(0.5, 0.5), "color": color, "big": not station.done})
+		list.append({"tile": Vector2(cell) + Vector2(0.5, 0.5), "color": color, "big": not station.done,
+			"level": level_of(cell), "todo": not station.done and (not station.boss or boss_open)})
 	return list
 
 
@@ -707,10 +1033,16 @@ func _minimap_color(cell: Vector2i) -> Color:
 		return Radar.BACKGROUND
 	if ch == "L":
 		return BLIP_BOSS.darkened(0.3)
+	if ch == VOID_CHAR:
+		return MINIMAP_VOID
+	if ch in ESCALATOR_CHARS:
+		return MINIMAP_ESCALATOR
 	if _is_wall_char(ch):
 		return MINIMAP_WALL
 	var room := _room_at(cell)
 	var color: Color = FLOOR_COLORS.get(room.get("floor", ""), MINIMAP_DOOR)
+	if ch == DOOR_CHAR:
+		color = MINIMAP_DOOR
 	if PROPS.has(ch) or ch == "n":
 		color = color.darkened(0.22)
 	return color
@@ -758,8 +1090,8 @@ func _build_hud() -> void:
 	radar.anchor_bottom = 1.0
 	radar.offset_left = 10
 	radar.offset_right = 106
-	radar.offset_top = -106
-	radar.offset_bottom = -10
+	radar.offset_top = -120
+	radar.offset_bottom = -24
 	hud.add_child(radar)
 
 	var map_button := Button.new()
@@ -769,8 +1101,8 @@ func _build_hud() -> void:
 	map_button.anchor_bottom = 1.0
 	map_button.offset_left = 30
 	map_button.offset_right = 86
-	map_button.offset_top = -128
-	map_button.offset_bottom = -110
+	map_button.offset_top = -142
+	map_button.offset_bottom = -124
 	map_button.focus_mode = Control.FOCUS_NONE
 	map_button.pressed.connect(func():
 		if started and not window.visible and not end_layer:
@@ -796,6 +1128,15 @@ func _build_hud() -> void:
 	toast.offset_top = 44
 	toast.modulate.a = 0.0
 	hud.add_child(toast)
+
+	var fade_layer := CanvasLayer.new()
+	fade_layer.layer = 9
+	add_child(fade_layer)
+	fade = ColorRect.new()
+	fade.color = Color(0.05, 0.05, 0.07, 0.0)
+	fade.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	fade.set_anchors_preset(Control.PRESET_FULL_RECT)
+	fade_layer.add_child(fade)
 
 	map_layer = CanvasLayer.new()
 	map_layer.layer = 15
@@ -1033,9 +1374,10 @@ func _show_end_screen() -> void:
 
 ## Screenshot helper. Run with `-- --shot=<file.png>` plus any of:
 ##   --shot-title           stay on the title screen
-##   --shot-cell=X,Y        move the player to that cell first
+##   --shot-cell=X,Y[,L]    move the player to that cell (of floor L, 0 = ground) first
 ##   --shot-mode=<mode>     open the first computer with that mode (term_match, order_up, sort, mcq, boss)
 ##   --shot-result          play Term Match with one mistake and show its result screen
+##   --shot-ride            ride the first escalator up
 ##   --shot-map             open the full map
 ##   --shot-toast           show the receptionist's line
 ##   --shot-end             the end screen
@@ -1049,9 +1391,12 @@ func _maybe_capture() -> void:
 		elif arg.begins_with("--shot-mode="):
 			mode = arg.trim_prefix("--shot-mode=")
 		elif arg.begins_with("--shot-cell="):
+			# X,Y on the ground floor, or X,Y,LEVEL (0 = ground floor)
 			var xy := arg.trim_prefix("--shot-cell=").split(",")
-			player_cell = Vector2i(int(xy[0]), int(xy[1]))
+			var level := int(xy[2]) if xy.size() > 2 else 0
+			player_cell = level_cell(level, Vector2i(int(xy[0]), int(xy[1])))
 			player.position = _cell_center(player_cell)
+			_enter_level(level)
 			camera.reset_smoothing()
 			_update_room()
 	if out == "":
@@ -1077,6 +1422,11 @@ func _maybe_capture() -> void:
 			_interact(cell)
 			break
 		await get_tree().create_timer(0.4).timeout
+	if "--shot-ride" in args:
+		player_cell = escalators[0].entry[0]
+		player.position = _cell_center(player_cell)
+		_ride(0)
+		await get_tree().create_timer(2.0).timeout
 	if "--shot-map" in args:
 		_toggle_map()
 		await get_tree().create_timer(0.3).timeout

@@ -1,10 +1,13 @@
 """Generate the game's pixel art: 32x32 tiles in a cosy 3/4 top-down style.
 
 Writes:
-  assets/tiles.png    floors and floor shadows, one row of 32x32 tiles
-  assets/objects.png  walls and props, one row of 32x48 tiles: the bottom 32 px
+  assets/tiles.png    floors, rugs and wall shadows: 32x32 tiles
+  assets/objects.png  walls, railings and props: 32x48 tiles, the bottom 32 px
                       are the cell, the top 16 px rise over the cell above
-  assets/tiles.json   the names of both rows (main.gd looks tiles up by name)
+  assets/shadows.png  the soft shadow each prop casts on the floor (48x56)
+  assets/escalator_up.png, escalator_down.png   4 animation frames each
+  assets/tiles.json   the names in each atlas (main.gd looks tiles up by name);
+                      atlases are grids of tiles, "columns" wide
   assets/player.png   3 frames of the player (idle, step, step)
   assets/npcs.png     one frame per NPC
   assets/ui/*.png     24x24 star and heart icons
@@ -26,7 +29,7 @@ import json
 import random
 from pathlib import Path
 
-from PIL import Image, ImageDraw
+from PIL import Image, ImageDraw, ImageFilter
 
 T = 32
 LIFT = 16
@@ -1015,6 +1018,383 @@ def prop_bin():
     return c
 
 
+# ---------------------------------------------------------------- more floors
+
+def floor_checker(base, seed, size=16):
+    rnd = random.Random(seed)
+    c = Canvas()
+    other = "#c4744f"
+    for sy in range(0, T, size):
+        for sx in range(0, T, size):
+            col = base if (sx // size + sy // size) % 2 == 0 else other
+            col = tint(col, rnd.choice((-.02, 0, .02)))
+            c.rect(sx, sy, sx + size - 1, sy + size - 1, col)
+            c.hline(sx, sx + size - 2, sy, lit(col, .15))
+            c.hline(sx, sx + size - 1, sy + size - 1, dim(col, .18))
+            c.vline(sx + size - 1, sy, sy + size - 1, dim(col, .18))
+    return c
+
+
+def floor_terrazzo(base, seed):
+    rnd = random.Random(seed)
+    c = Canvas()
+    c.rect(0, 0, T - 1, T - 1, base)
+    for _ in range(46):
+        x, y = rnd.randrange(T), rnd.randrange(T)
+        col = rnd.choice(("#f6f1e6", dim(base, .25), "#c98d55", "#7a9a8a", lit(base, .2)))
+        c.px(x, y, col)
+        if rnd.random() < .3:
+            c.px((x + 1) % T, y, col)
+    return c
+
+
+def floor_deck(base, seed):
+    """Outdoor decking: vertical boards with screw heads."""
+    rnd = random.Random(seed)
+    c = Canvas()
+    for bx in range(0, T, 8):
+        col = tint(base, rnd.choice((-.05, -.02, 0, .03)))
+        c.rect(bx, 0, bx + 7, T - 1, col)
+        c.vline(bx + 7, 0, T - 1, dim(base, .35))
+        c.vline(bx, 0, T - 1, lit(col, .1))
+        for y in (5, 21):
+            c.px(bx + 2, y, dim(base, .3))
+            c.px(bx + 5, y, dim(base, .3))
+        for _ in range(2):
+            gy = rnd.randrange(T - 5)
+            c.vline(bx + rnd.randrange(2, 6), gy, gy + rnd.randrange(3, 6), dim(col, .08))
+    return c
+
+
+FLOORS.update({
+    "cafe": (floor_checker, "#efe5d0"),
+    "gallery": (floor_terrazzo, "#d9d2c6"),
+    "corridor": (floor_squares, "#d8cfc0"),
+    "terrace": (floor_deck, "#a87a52"),
+})
+
+
+def void_floor(seed, edge=False):
+    """Looking down an opening to the floor below: dark, with the lower floor's pattern."""
+    rnd = random.Random(seed)
+    c = floor_marble("#ddd5c7", seed)
+    for y in range(T):
+        for x in range(T):
+            r, g, b, _ = c.p[x, y]
+            c.p[x, y] = (int(r * .2 + 12), int(g * .2 + 13), int(b * .2 + 20), 255)
+    for _ in range(6):
+        c.px(rnd.randrange(T), rnd.randrange(T), "#343b4a")
+    if edge:
+        # under the slab: a deep shadow fading down
+        for y in range(14):
+            for x in range(T):
+                r, g, b, _ = c.p[x, y]
+                k = 0.25 + 0.75 * y / 14
+                c.p[x, y] = (int(r * k), int(g * k), int(b * k), 255)
+    return c
+
+
+RUGS = {
+    "red": ("#9c3b33", "#e3b341", "#c8574a"),
+    "teal": ("#2f6f6a", "#e6d7b8", "#3d8b85"),
+    "gold": ("#a8742a", "#5a3622", "#c99442"),
+}
+
+
+def rug(style, pos):
+    """One of 9 pieces of a rug: pos is n/s/e/w/c and their corner pairs."""
+    body, border, pattern = RUGS[style]
+    c = Canvas()
+    c.rect(0, 0, T - 1, T - 1, body)
+    rnd = random.Random(len(pos) + len(style))
+    for _ in range(40):
+        c.px(rnd.randrange(T), rnd.randrange(T), dim(body, .08))
+    if pos == "c" or True:
+        for ox, oy in ((8, 8), (24, 24), (24, 8), (8, 24)):
+            for d in range(4):
+                c.px(ox + d, oy - 3 + d, pattern)
+                c.px(ox - d, oy + 3 - d, pattern)
+                c.px(ox - 3 + d, oy - d, pattern)
+                c.px(ox + 3 - d, oy + d, pattern)
+    if "n" in pos:
+        c.rect(0, 0, T - 1, 4, border)
+        c.hline(0, T - 1, 5, dim(body, .3))
+        for x in range(0, T, 2):
+            c.px(x, 0, lit(border, .3))
+    if "s" in pos:
+        c.rect(0, T - 5, T - 1, T - 1, border)
+        c.hline(0, T - 1, T - 6, dim(body, .3))
+        for x in range(0, T, 2):
+            c.px(x, T - 1, lit(border, .3))
+    if "w" in pos:
+        c.rect(0, 0, 4, T - 1, border)
+        c.vline(5, 0, T - 1, dim(body, .3))
+    if "e" in pos:
+        c.rect(T - 5, 0, T - 1, T - 1, border)
+        c.vline(T - 6, 0, T - 1, dim(body, .3))
+    return c
+
+
+RUG_PIECES = ("nw", "n", "ne", "w", "c", "e", "sw", "s", "se")
+
+
+# ---------------------------------------------------------------- railings round an opening
+
+GLASS = (170, 214, 236)
+
+
+def glass_px(c, x, y, alpha=120):
+    if 0 <= x < c.w and 0 <= y < c.h:
+        c.p[x, y] = GLASS + (alpha,)
+
+
+def railing(mask):
+    """Glass balustrade on the sides of a void cell that border floor: bits N=1 E=2 S=4 W=8."""
+    c = Canvas(T, PH)
+    metal, post = "#b9c0c8", "#7d8792"
+    if mask & 1:
+        # slab edge, then the glass panel standing on it, seen from the front
+        c.rect(0, LIFT + 4, T - 1, LIFT + 7, "#8a8f99")
+        c.hline(0, T - 1, LIFT + 8, "#4a505c")
+        for y in range(LIFT - 8, LIFT + 4):
+            for x in range(T):
+                glass_px(c, x, y, 95 if (x + y) % 7 else 150)
+        c.hline(0, T - 1, LIFT - 10, metal)
+        c.hline(0, T - 1, LIFT - 9, dim(metal, .3))
+        for x in (0, 16):
+            c.rect(x, LIFT - 9, x + 1, LIFT + 4, post)
+    if mask & 4:
+        for y in range(PH - 12, PH - 1):
+            for x in range(T):
+                glass_px(c, x, y, 80)
+        c.hline(0, T - 1, PH - 13, metal)
+        c.hline(0, T - 1, PH - 1, "#6a707c")
+    if mask & 8:
+        for y in range(LIFT - 8, PH - 1):
+            glass_px(c, 1, y, 140)
+            glass_px(c, 2, y, 90)
+        c.vline(0, LIFT - 10, PH - 1, metal)
+        for y in range(LIFT, PH, 16):
+            c.rect(0, y, 2, y + 1, post)
+    if mask & 2:
+        for y in range(LIFT - 8, PH - 1):
+            glass_px(c, T - 2, y, 140)
+            glass_px(c, T - 3, y, 90)
+        c.vline(T - 1, LIFT - 10, PH - 1, metal)
+        for y in range(LIFT, PH, 16):
+            c.rect(T - 3, y, T - 1, y + 1, post)
+    return c
+
+
+# ---------------------------------------------------------------- escalators
+
+ESC_W, ESC_CELLS = 2 * T, 4
+ESC_H = ESC_CELLS * T + LIFT
+ESC_FRAMES = 4
+
+
+def escalator(up, frame):
+    """A 2x4-cell escalator running north-south, plus its cast shadow on the right.
+
+    Up: board at the south end and ride north (steps brighten as they rise).
+    Down: board at the north end and ride south into the dark opening."""
+    shadow_w = 10
+    c = Canvas(ESC_W + shadow_w, ESC_H)
+    top, bottom = LIFT, ESC_H - 1          # footprint rows on the canvas
+    # cast shadow, longer toward the high end
+    for y in range(top, bottom + 1):
+        t = (bottom - y) / (bottom - top) if up else (y - top) / (bottom - top)
+        reach = int(2 + t * (shadow_w - 2))
+        for x in range(ESC_W - 2, ESC_W - 2 + reach):
+            c.p[x, y] = SHADOW + (int(70 * (1 - (x - ESC_W + 2) / max(reach, 1))),)
+    # skirt and truss
+    c.rect(0, top, ESC_W - 1, bottom, "#3a404c")
+    c.rect(ESC_W - 4, top, ESC_W - 1, bottom, "#2b3038")
+    # steps
+    x0, x1 = 11, ESC_W - 12
+    step = 8
+    run_top, run_bottom = top + 18, bottom - 18
+    span = run_bottom - run_top + 1
+    shift = (frame * 2) % step
+    for y in range(run_top, run_bottom + 1):
+        k = (y - run_top + (shift if up else -shift)) % step
+        t = (y - run_top) / span
+        tread = mix("#9aa3ae", "#5d6572", t) if up else mix("#7d8693", "#1f232b", t)
+        if k < 2:
+            col = dim(tread, .45)
+        else:
+            col = tread
+        c.hline(x0, x1, y, col)
+        if k >= 2:
+            for gx in range(x0 + 1, x1, 3):
+                c.px(gx, y, dim(tread, .18))
+        if k == 2:
+            c.px(x0, y, "#e3b341")
+            c.px(x1, y, "#e3b341")
+    if not up:
+        # the far end drops away into the floor below
+        for y in range(run_bottom - 22, run_bottom + 1):
+            a = (y - run_bottom + 22) / 22
+            for x in range(x0, x1 + 1):
+                r, g, b, _ = c.p[x, y]
+                c.p[x, y] = (int(r * (1 - a * .8)), int(g * (1 - a * .8)), int(b * (1 - a * .7) + a * 8), 255)
+    # landings: comb plates with a yellow safety edge
+    for ly0, ly1, edge in ((top, run_top - 1, run_top - 1), (run_bottom + 1, bottom, run_bottom + 1)):
+        c.rect(x0 - 1, ly0, x1 + 1, ly1, "#aab2bb")
+        for y in range(ly0 + 1, ly1, 2):
+            c.hline(x0, x1, y, "#c4cbd2")
+        c.hline(x0 - 1, x1 + 1, edge, "#e3b341")
+    if not up:
+        c.rect(x0 - 1, run_bottom + 1, x1 + 1, bottom, "#14171d")
+    # arrow on the boarding landing
+    ax = (x0 + x1) // 2
+    ay = (bottom - 9) if up else (top + 9)
+    arrow = "#5cc479" if up else "#e5534b"
+    for i in range(5):
+        if up:
+            c.hline(ax - i, ax + i, ay - 2 + i, arrow)
+        else:
+            c.hline(ax - i, ax + i, ay + 2 - i, arrow)
+    # balustrades: glass with a black rubber handrail on top
+    for bx in (2, ESC_W - 11):
+        for y in range(top - 6, bottom - 2):
+            for x in range(bx, bx + 8):
+                a = 150 if x in (bx, bx + 7) else 90
+                if (x + y) % 9 == 0:
+                    a = 190
+                c.p[x, y] = GLASS + (a,)
+        c.rect(bx + 2, top - 9, bx + 5, bottom - 2, "#22262c")
+        c.vline(bx + 3, top - 9, bottom - 2, "#3d4350")
+        c.rect(bx + 1, bottom - 3, bx + 6, bottom, "#7d8792")
+        c.rect(bx + 1, top - 9, bx + 6, top - 7, "#7d8792")
+    return c
+
+
+# ---------------------------------------------------------------- more props
+
+def prop_round_table():
+    c = Canvas(T, PH)
+    c.ellipse(16, 31, 12, 6.5, "#8f5e3a")
+    c.ellipse(16, 30, 12, 6, "#c98d55")
+    c.ellipse(14, 28.5, 7, 2.5, lit("#c98d55", .18))
+    c.rect(15, 37, 17, 43, "#4f3020")
+    c.rect(11, 43, 21, 44, "#3a2418")
+    c.ellipse(11, 29, 2.2, 1.6, "#f4f1ea")
+    c.px(11, 29, "#6a3d22")
+    c.ellipse(21, 31, 2.2, 1.6, "#f4f1ea")
+    c.px(21, 31, "#6a3d22")
+    c.rect(15, 26, 18, 27, "#e3b341")
+    c.outline()
+    c.shadow(16, 44, 9, 2)
+    return c
+
+
+def prop_espresso(j):
+    top, front = "#f3ede1", "#9b643a"
+
+    def draw(c, x0, x1, mx):
+        prop_counter_body(c, x0, x1, mx, top, front)
+        c.rect(mx + 6, 2, mx + 25, 17, "#3a404c")
+        c.rect(mx + 6, 2, mx + 25, 4, "#5a6474")
+        c.rect(mx + 9, 7, mx + 22, 11, "#c9d0d6")
+        c.rect(mx + 11, 12, mx + 12, 15, "#22262c")
+        c.rect(mx + 19, 12, mx + 20, 15, "#22262c")
+        c.px(mx + 15, 8, "#e5534b")
+        c.px(mx + 17, 8, "#5cc479")
+        c.ellipse(mx + 12, 19, 2, 1.4, "#f4f1ea")
+        for i in range(3):
+            c.px(mx + 12 + (i % 2), 13 - i * 2 - 6, "#e6e6e6")
+    return joined(j, draw)
+
+
+def prop_counter_body(c, x0, x1, mx, top, front):
+    c.rect(x0, 16, x1, 23, top)
+    c.hline(x0, x1, 16, dim(top, .08))
+    c.hline(x0, x1, 23, lit(top, .3))
+    c.rect(x0, 24, x1, 45, front)
+    c.hline(x0, x1, 24, dim(front, .3))
+    for x in range(mx + 3, mx + T, 10):
+        if x0 + 2 <= x <= x1 - 8:
+            c.rect(x, 27, x + 6, 42, lit(front, .08))
+            c.vline(x + 6, 27, 42, dim(front, .22))
+            c.hline(x, x + 6, 42, dim(front, .22))
+    c.rect(x0, 31, x1, 32, "#3d8b85")
+    c.hline(x0, x1, 46, dim(front, .4))
+
+
+def prop_planter(j):
+    wood = "#8a5a34"
+
+    def draw(c, x0, x1, mx):
+        c.rect(x0, 26, x1, 45, wood)
+        c.rect(x0, 26, x1, 29, lit(wood, .25))
+        for x in range(mx, mx + T, 8):
+            if x0 < x < x1:
+                c.vline(x, 30, 45, dim(wood, .25))
+        c.rect(x0 + 2, 24, x1 - 2, 27, "#4a3022")
+        blobs = [(mx + 6, 19, 6), (mx + 16, 16, 7), (mx + 26, 19, 6)]
+        foliage(c, blobs)
+        if x0 < mx:
+            foliage(c, [(mx - 2, 20, 5)])
+        for fx in (mx + 9, mx + 22):
+            c.px(fx, 14, "#f2c14e")
+            c.px(fx + 1, 15, "#e98a4f")
+    c = joined(j, draw)
+    c.shadow(16, 46, 15, 1.6)
+    return c
+
+
+def prop_parasol():
+    c = Canvas(T, PH)
+    c.ellipse(16, 38, 10, 5, "#d8d2c6")
+    c.ellipse(16, 37, 10, 4.5, "#f3ede1")
+    c.vline(16, 6, 40, "#5a616c")
+    for i, y in enumerate(range(0, 13)):
+        w = 3 + i
+        col = "#e5534b" if (y // 2) % 2 == 0 else "#f6efe0"
+        c.hline(16 - w, 16 + w, y + 2, col)
+    c.hline(1, 31, 15, dim("#e5534b", .3))
+    c.ellipse(12, 36, 2, 1.4, "#ffffff")
+    c.outline()
+    c.shadow(18, 44, 12, 3, 60)
+    return c
+
+
+def prop_kiosk():
+    c = Canvas(T, PH)
+    c.rect(8, 6, 23, 30, "#2c3340")
+    c.rect(10, 8, 21, 27, "#3f8fd8")
+    c.rect(11, 9, 20, 12, "#f6fbff")
+    for y in (15, 18, 21, 24):
+        c.hline(11, 19, y, "#cfe6f7")
+    c.rect(14, 31, 17, 42, "#5a616c")
+    c.rect(9, 43, 22, 45, "#3a404c")
+    c.outline()
+    c.shadow(16, 46, 8, 1.6)
+    return c
+
+
+def shadow_of(obj):
+    """A soft shadow the object casts on the floor, down and to the right.
+
+    48x56 so it can spill past the cell: the object canvas sits at (8, 0)."""
+    sw, sh = T + 16, PH + 8
+    mask = Image.new("L", (sw, sh), 0)
+    src = obj.img.split()[3].point(lambda a: 255 if a >= 250 else 0)
+    # a tall thing throws a longer shadow: shear the silhouette to the right
+    # output x' = x + 0.4 * (height above the base), so input x = x' + 0.4 * y - 0.4 * 47
+    sheared = src.transform(src.size, Image.AFFINE, (1, 0.4, -0.4 * (PH - 1), 0, 1, 0), resample=Image.NEAREST)
+    mask.paste(sheared, (8 + 3, 3), sheared)
+    mask = mask.filter(ImageFilter.GaussianBlur(2.2))
+    out = Image.new("RGBA", (sw, sh), SHADOW + (0,))
+    alpha = mask.point(lambda a: int(a * 0.55))
+    out.putalpha(alpha)
+    c = Canvas(sw, sh)
+    c.img = out
+    c.p = out.load()
+    return c
+
+
 # ---------------------------------------------------------------- characters
 
 PLAYER = {"skin": "#f1c7a5", "hair": "#4a2e22", "style": "short", "glasses": True,
@@ -1030,6 +1410,11 @@ NPC_LOOKS = [
      "pants": "#3c4652", "shoes": "#f4f4f1", "straps": "#c9544b"},
     {"skin": "#c98f68", "hair": "#1f1c1a", "style": "long", "glasses": True, "shirt": "#3e4550",
      "inner": "#3e4550", "pants": "#2b3038", "shoes": "#2a2224", "lanyard": "#6cc070"},
+    # barista, professor
+    {"skin": "#e9b892", "hair": "#6a3d22", "style": "bun", "shirt": "#f4f4f1", "inner": "#f4f4f1",
+     "pants": "#3c4652", "shoes": "#2a2224", "scarf": "#2f6f6a"},
+    {"skin": "#f1c7a5", "hair": "#9a9da3", "style": "short", "glasses": True, "shirt": "#6b4a33",
+     "inner": "#f4f4f1", "tie": "#9c3b33", "pants": "#3c4652", "shoes": "#2a2224", "coat": True},
 ]
 
 
@@ -1121,6 +1506,18 @@ def character(look, frame):
     c.outline()
     c.shadow(16, 29.5, 8, 2.2, 75)
     return c.img
+
+
+GRID_COLUMNS = 24
+
+
+def grid(images, w, h):
+    """Images in rows of GRID_COLUMNS, so no atlas is wider than a browser allows."""
+    rows = (len(images) + GRID_COLUMNS - 1) // GRID_COLUMNS
+    sheet = Image.new("RGBA", (w * GRID_COLUMNS, h * rows), (0, 0, 0, 0))
+    for i, img in enumerate(images):
+        sheet.paste(img, ((i % GRID_COLUMNS) * w, (i // GRID_COLUMNS) * h))
+    return sheet
 
 
 def strip(images, w=T, h=None):
@@ -1225,14 +1622,42 @@ def build_tiles():
     objects["printer"] = prop_printer()
     objects["bin"] = prop_bin()
 
-    strip([t.img for t in tiles.values()], T, T).save(OUT / "tiles.png")
-    strip([o.img for o in objects.values()], T, PH).save(OUT / "objects.png")
+    tiles["void_0"] = void_floor(3)
+    tiles["void_edge"] = void_floor(3, edge=True)
+    for style in RUGS:
+        for pos in RUG_PIECES:
+            tiles["rug_%s_%s" % (style, pos)] = rug(style, pos)
+    for m in range(1, 16):
+        objects["rail_%d" % m] = railing(m)
+    objects["round_table"] = prop_round_table()
+    objects["parasol"] = prop_parasol()
+    objects["kiosk"] = prop_kiosk()
+    for j in JOINS:
+        objects["espresso_" + j] = prop_espresso(j)
+        objects["planter_" + j] = prop_planter(j)
+
+    # a soft floor shadow for every prop (walls and railings shade the floor in other ways)
+    shadows = {}
+    for name, obj in objects.items():
+        if not name.startswith(("wall_", "entrance", "boss_door", "rail_")):
+            shadows[name] = shadow_of(obj)
+
+    grid([t.img for t in tiles.values()], T, T).save(OUT / "tiles.png")
+    grid([o.img for o in objects.values()], T, PH).save(OUT / "objects.png")
+    grid([s.img for s in shadows.values()], T + 16, PH + 8).save(OUT / "shadows.png")
+    for up in (True, False):
+        strip([escalator(up, f).img for f in range(ESC_FRAMES)], ESC_W + 10, ESC_H).save(
+            OUT / ("escalator_up.png" if up else "escalator_down.png"))
     (OUT / "tiles.json").write_text(json.dumps({
         "tile_size": T,
+        "columns": GRID_COLUMNS,
         "floor_variants": FLOOR_VARIANTS,
         "tiles": list(tiles),
         "object_height": PH,
         "objects": list(objects),
+        "shadow_size": [T + 16, PH + 8],
+        "shadows": list(shadows),
+        "escalator": {"cells": [2, ESC_CELLS], "frames": ESC_FRAMES, "frame_size": [ESC_W + 10, ESC_H]},
     }, indent=1))
     return len(tiles) + len(objects)
 
