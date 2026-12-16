@@ -51,5 +51,3 @@ jobs:
         run: ./godot --headless --path . -s res://tools/selftest.gd -- --map=cs_building | tee campus.log && grep -q "SELFTEST PASS" campus.log
       - name: Selftest, research station
         run: ./godot --headless --path . -s res://tools/selftest.gd -- --map=science_lab | tee lab.log && grep -q "SELFTEST PASS" lab.log
-      - name: Selftest, central library
-        run: ./godot --headless --path . -s res://tools/selftest.gd -- --map=library | tee library.log && grep -q "SELFTEST PASS" library.log

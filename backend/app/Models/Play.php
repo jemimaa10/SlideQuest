@@ -133,7 +133,10 @@ class Play extends Model
     /** The map's name in the current language. */
     public function mapName(): string
     {
-        return __('app.maps.'.$this->map.'.name');
+        // a map that was taken away later shows as the default one
+        $map = array_key_exists($this->map, config('slidequest.maps')) ? $this->map : config('slidequest.default_map');
+
+        return __('app.maps.'.$map.'.name');
     }
 
     public function isFinished(): bool

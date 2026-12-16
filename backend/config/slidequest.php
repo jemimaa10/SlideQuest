@@ -32,7 +32,6 @@ return [
     'maps' => [
         'cs_building' => ['image' => 'img/maps/cs_building.jpg'],
         'science_lab' => ['image' => 'img/maps/science_lab.jpg'],
-        'library' => ['image' => 'img/maps/library.jpg'],
     ],
     'default_map' => 'cs_building',
 

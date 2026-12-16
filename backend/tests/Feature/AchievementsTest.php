@@ -43,7 +43,6 @@ class AchievementsTest extends TestCase
 
         $this->play(5, 10);
         $this->assertSame(['first_game'], Achievements::earned($this->user));
-        $this->play(5, 10, 'library');
 
         $perfect = $this->play(10, 10, 'science_lab', 3);
         $earned = Achievements::earned($this->user);

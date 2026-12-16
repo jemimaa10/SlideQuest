@@ -130,6 +130,14 @@ class PlayFlowTest extends TestCase
         $this->get("/decks/{$this->deck->id}/play")->assertViewHas('chosen', 'science_lab');
     }
 
+    public function test_a_map_that_was_taken_away_falls_back_to_the_default(): void
+    {
+        $play = $this->deck->plays()->create(['user_id' => $this->user->id, 'map' => 'old_map', 'status' => Play::PLAYING]);
+
+        $this->assertSame(__('app.maps.cs_building.name'), $play->mapName());
+        $this->actingAs($this->user)->get("/decks/{$this->deck->id}/play")->assertOk()->assertViewHas('chosen', 'cs_building');
+    }
+
     public function test_save_and_play_goes_to_the_map_choice(): void
     {
         $this->deck->update(['slides' => [['number' => 1, 'title' => 'Stack', 'lines' => ['Stack: last in, first out'], 'notes' => '']]]);

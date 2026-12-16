@@ -36,11 +36,13 @@ class PlayController extends Controller
     {
         abort_unless($deck->isPlayable(), 409, __('app.play.not_playable'));
 
+        // the map played last time is picked already (if it is still on offer)
+        $last = $request->user()->plays()->latest('id')->value('map');
+
         return view('plays.create', [
             'deck' => $deck,
             'maps' => config('slidequest.maps'),
-            // the map played last time is picked already
-            'chosen' => $request->user()->plays()->latest('id')->value('map') ?? config('slidequest.default_map'),
+            'chosen' => array_key_exists((string) $last, config('slidequest.maps')) ? $last : config('slidequest.default_map'),
         ]);
     }
 

@@ -288,11 +288,6 @@ return [
             'description' => 'Lab luar angkasa yang padat peralatan: lab biologi dan kimia, ruang kontrol, ruang makan, dan boss di inti reaktor.',
             'tags' => '1 lantai · 8 ruangan · banyak alat lab',
         ],
-        'library' => [
-            'name' => 'Perpustakaan Pusat',
-            'description' => 'Perpustakaan dua lantai mengelilingi aula baca terbuka: rak buku, lab media, kafe, ruang diskusi, teras atap, dan boss di ruang buku langka.',
-            'tags' => '2 lantai · 10 ruangan · escalator',
-        ],
     ],
 
     'share' => [

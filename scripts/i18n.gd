@@ -141,19 +141,6 @@ const ID := {
 	"Engineer": "Teknisi",
 	"Chef": "Koki",
 	"Intern": "Anak Magang",
-	"Central Library": "Perpustakaan Pusat",
-	"Mezzanine": "Mezanin",
-	"Book Stacks": "Rak Buku",
-	"Reading Hall": "Aula Baca",
-	"Media Lab": "Lab Media",
-	"Entrance Hall": "Aula Masuk",
-	"Study Rooms": "Ruang Diskusi",
-	"Digital Archive": "Arsip Digital",
-	"Rare Books Room": "Ruang Buku Langka",
-	"Roof Terrace": "Teras Atap",
-	"Front Desk": "Petugas Depan",
-	"Tutor": "Tutor",
-	"Archivist": "Arsiparis",
 }
 
 

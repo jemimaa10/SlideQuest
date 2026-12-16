@@ -100,8 +100,6 @@ const FLOOR_COLORS := {
 	"cafe": Color("#e3c9a8"), "gallery": Color("#d9d2c6"), "corridor": Color("#d8cfc0"),
 	"terrace": Color("#a87a52"), "cleanroom": Color("#dcecec"), "labtile": Color("#e7ecee"),
 	"deckmetal": Color("#8c98a2"), "quarters": Color("#c3ced4"), "core": Color("#1f4a55"),
-	"readinghall": Color("#a8743f"), "stacks": Color("#6e4329"), "greencarpet": Color("#3f6650"),
-	"redcarpet": Color("#7c3a3a"), "libstone": Color("#cdbf9f"),
 }
 const MINIMAP_VOID := Color("#1a1d26")
 const MINIMAP_ESCALATOR := Color("#7fd18b")

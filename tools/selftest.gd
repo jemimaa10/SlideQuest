@@ -4,7 +4,7 @@ extends SceneTree
 ##
 ## Run from the project folder:
 ##   C:\Godot\Godot_v4.8-stable_win64_console.exe --headless --path . -s res://tools/selftest.gd
-## Add `-- --map=science_lab` (or library) to test another map.
+## Add `-- --map=science_lab` to test another map.
 
 const RESULT_TIMEOUT := 20.0
 

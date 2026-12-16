@@ -52,13 +52,12 @@ decides when a mode has too little content.
 
 ### Map format
 
-A building is one JSON file in `data/maps/`. There are three:
+A building is one JSON file in `data/maps/`. There are two:
 
 | Map | What it is |
 |---|---|
 | `cs_building` | Computer Science Building: three floors, escalators, library, cafe, roof garden. |
 | `science_lab` | Orbital Research Station: one floor packed with lab gear (benches, fume hoods, specimen tanks, sleep pods, a galley), the boss in the Reactor Core. |
-| `library` | Central Library: two floors round an open reading hall (book stacks, media lab, cafe, study rooms, digital archive, roof terrace), the boss in the Rare Books Room. |
 
 The website asks which map to play and opens the game with `?map=<id>`; on desktop
 use `-- --map=<id>`. Both maps are made by

@@ -288,11 +288,6 @@ return [
             'description' => 'A compact space lab packed with equipment: bio and chem labs, a control room, a mess hall and a reactor core boss.',
             'tags' => '1 floor · 8 rooms · lots of lab gear',
         ],
-        'library' => [
-            'name' => 'Central Library',
-            'description' => 'A two-floor library round an open reading hall: book stacks, a media lab, a cafe, study rooms, a roof terrace, and the boss in the rare books room.',
-            'tags' => '2 floors · 10 rooms · escalators',
-        ],
     ],
 
     'share' => [
