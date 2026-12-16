@@ -23,7 +23,11 @@
             @include('partials.locale-switch')
             @auth
                 <a href="{{ route('profile.edit') }}" class="user-chip" title="{{ __('app.nav.profile') }}">
-                    <span class="avatar">{{ mb_strtoupper(mb_substr(auth()->user()->name, 0, 1)) }}</span>
+                    @if (auth()->user()->avatar)
+                        <img class="avatar" src="{{ auth()->user()->avatar }}" alt="" referrerpolicy="no-referrer">
+                    @else
+                        <span class="avatar">{{ mb_strtoupper(mb_substr(auth()->user()->name, 0, 1)) }}</span>
+                    @endif
                     {{ '@'.auth()->user()->username }}
                 </a>
                 <form method="post" action="{{ route('logout') }}">

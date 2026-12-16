@@ -17,6 +17,7 @@ website dan antrean pembuat soal sekaligus, jadi cukup satu service untuk paket 
    | `APP_URL` | alamat dari langkah 6, misalnya `https://slidequest-production.up.railway.app` |
    | `APP_LOCALE` | `id` |
    | `SEED_DEMO` | `true` kalau mau ada akun `demo` / `password` (hanya untuk demo, hapus setelahnya) |
+   | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | opsional, untuk "Masuk dengan Google" (lihat [GOOGLE-LOGIN.md](GOOGLE-LOGIN.md)) |
 
 5. **Add Volume** (klik kanan service, atau Settings), dengan mount path **`/data`**.
    Database, PPT yang diunggah, dan app key disimpan di sini, jadi tidak hilang saat deploy ulang.

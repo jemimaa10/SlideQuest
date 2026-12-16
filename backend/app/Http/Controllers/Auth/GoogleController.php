@@ -1,0 +1,99 @@
+<?php
+
+namespace App\Http\Controllers\Auth;
+
+use App\Http\Controllers\Controller;
+use App\Models\User;
+use Illuminate\Http\RedirectResponse;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\App;
+use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
+use Laravel\Socialite\Facades\Socialite;
+use Symfony\Component\HttpFoundation\RedirectResponse as SymfonyRedirect;
+use Throwable;
+
+/**
+ * Log in with Google (Laravel Socialite). A Google account whose email already has
+ * an account here is linked to it; otherwise a new account and profile are made.
+ * Only on when GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET are set.
+ */
+class GoogleController extends Controller
+{
+    public static function enabled(): bool
+    {
+        return filled(config('services.google.client_id')) && filled(config('services.google.client_secret'));
+    }
+
+    /** Off to Google's sign-in page. */
+    public function redirect(): SymfonyRedirect
+    {
+        abort_unless(self::enabled(), 404);
+
+        return Socialite::driver('google')->redirect();
+    }
+
+    /** Google sends the user back here. */
+    public function callback(Request $request): RedirectResponse
+    {
+        abort_unless(self::enabled(), 404);
+
+        if ($request->filled('error')) {
+            return redirect()->route('login')->withErrors(['login' => __('app.auth.google_cancelled')]);
+        }
+        try {
+            $google = Socialite::driver('google')->user();
+        } catch (Throwable $e) {
+            report($e);
+
+            return redirect()->route('login')->withErrors(['login' => __('app.auth.google_failed')]);
+        }
+
+        $email = mb_strtolower(trim((string) $google->getEmail()));
+        if ($email === '') {
+            return redirect()->route('login')->withErrors(['login' => __('app.auth.google_failed')]);
+        }
+
+        $user = User::where('google_id', $google->getId())->first() ?? User::where('email', $email)->first();
+        $isNew = $user === null;
+        if ($isNew) {
+            $user = DB::transaction(function () use ($google, $email) {
+                $user = User::create([
+                    'name' => $google->getName() ?: Str::before($email, '@'),
+                    'username' => self::freeUsername($email),
+                    'email' => $email,
+                    'password' => null,
+                ]);
+                $user->profile()->create(['locale' => App::getLocale()]);
+
+                return $user;
+            });
+        }
+        $user->forceFill([
+            'google_id' => $google->getId(),
+            'avatar' => $google->getAvatar(),
+            'email_verified_at' => $user->email_verified_at ?? now(),
+        ])->save();
+
+        Auth::login($user, remember: true);
+        $request->session()->regenerate();
+        $request->session()->put('locale', $user->profileOrNew()->locale);
+
+        return redirect()->intended(route('dashboard'))
+            ->with('status', __($isNew ? 'app.auth.welcome' : 'app.auth.welcome_back', ['name' => $user->name]));
+    }
+
+    /** A username from the email ("budi.s@gmail.com" -> "budi.s"), with a number if taken. */
+    public static function freeUsername(string $email): string
+    {
+        $base = Str::of(Str::before($email, '@'))->lower()->replaceMatches('/[^a-z0-9_.]/', '')->limit(24, '')->toString();
+        $base = strlen($base) >= 3 ? $base : 'user'.$base;
+        $name = $base;
+        for ($n = 2; User::where('username', $name)->exists(); $n++) {
+            $name = $base.$n;
+        }
+
+        return $name;
+    }
+}

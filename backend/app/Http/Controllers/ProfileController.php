@@ -30,8 +30,9 @@ class ProfileController extends Controller
 
     public function password(Request $request): RedirectResponse
     {
+        // an account made with Google has no password yet: it can set one without the old one
         $data = $request->validateWithBag('password', [
-            'current_password' => ['required', 'current_password'],
+            'current_password' => $request->user()->hasPassword() ? ['required', 'current_password'] : ['nullable'],
             'password' => ['required', 'confirmed', Password::min(8)],
         ], [], [
             'current_password' => __('app.profile.current_password'),

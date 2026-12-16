@@ -43,6 +43,10 @@ return [
         'welcome' => 'Welcome to SlideQuest, :name! Upload your first deck to start.',
         'welcome_back' => 'Welcome back, :name.',
         'logged_out' => 'You are logged out.',
+        'google' => 'Continue with Google',
+        'or' => 'or',
+        'google_cancelled' => 'Google sign-in was cancelled.',
+        'google_failed' => 'Could not sign in with Google. Try again, or use your username and password.',
     ],
 
     'dashboard' => [
@@ -205,5 +209,8 @@ return [
         'change_password' => 'Change password',
         'password_saved' => 'Password changed.',
         'member_since' => 'Member since :date',
+        'set_password' => 'Set a password',
+        'google_only' => 'This account signs in with Google. Set a password to also log in with your username or email.',
+        'google_linked' => 'This account is linked to Google: you can sign in either way.',
     ],
 ];

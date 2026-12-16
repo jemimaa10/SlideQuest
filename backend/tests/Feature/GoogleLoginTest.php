@@ -1,0 +1,113 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Models\User;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Laravel\Socialite\Facades\Socialite;
+use Laravel\Socialite\Two\User as GoogleUser;
+use Mockery;
+use Tests\TestCase;
+
+/** Log in with Google, with Google itself faked. */
+class GoogleLoginTest extends TestCase
+{
+    use RefreshDatabase;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+        config(['services.google.client_id' => 'test-id', 'services.google.client_secret' => 'test-secret']);
+    }
+
+    private function googleReturns(string $id, string $email, string $name = 'Budi Santoso'): void
+    {
+        $google = (new GoogleUser)->map([
+            'id' => $id, 'email' => $email, 'name' => $name, 'avatar' => 'https://lh3.example/photo.jpg',
+        ]);
+        $driver = Mockery::mock();
+        $driver->shouldReceive('user')->andReturn($google);
+        Socialite::shouldReceive('driver')->with('google')->andReturn($driver);
+    }
+
+    public function test_the_button_shows_only_when_google_is_set_up(): void
+    {
+        $this->get('/login')->assertSee('Continue with Google')->assertSee('/auth/google');
+
+        config(['services.google.client_id' => null]);
+        $this->get('/login')->assertDontSee('Continue with Google');
+        $this->get('/auth/google')->assertNotFound();
+    }
+
+    public function test_a_new_google_user_gets_an_account_and_a_profile(): void
+    {
+        $this->googleReturns('g-123', 'Budi.S@Gmail.com');
+
+        $this->get('/auth/google/callback?code=x&state=y')->assertRedirect('/');
+
+        $user = User::where('google_id', 'g-123')->firstOrFail();
+        $this->assertSame('budi.s@gmail.com', $user->email);
+        $this->assertSame('budi.s', $user->username);
+        $this->assertSame('Budi Santoso', $user->name);
+        $this->assertSame('https://lh3.example/photo.jpg', $user->avatar);
+        $this->assertFalse($user->hasPassword());
+        $this->assertNotNull($user->profile);
+        $this->assertAuthenticatedAs($user);
+    }
+
+    public function test_an_existing_account_with_the_same_email_is_linked_not_copied(): void
+    {
+        $user = User::factory()->create(['email' => 'siti@gmail.com', 'username' => 'siti']);
+        $this->googleReturns('g-456', 'siti@gmail.com');
+
+        $this->get('/auth/google/callback?code=x&state=y')->assertRedirect('/');
+
+        $this->assertSame(1, User::count());
+        $this->assertSame('g-456', $user->refresh()->google_id);
+        $this->assertTrue($user->hasPassword());
+        $this->assertAuthenticatedAs($user);
+    }
+
+    public function test_usernames_from_google_do_not_clash(): void
+    {
+        User::factory()->create(['username' => 'budi']);
+        $this->googleReturns('g-789', 'budi@gmail.com');
+
+        $this->get('/auth/google/callback?code=x&state=y');
+
+        $this->assertSame('budi2', User::where('google_id', 'g-789')->value('username'));
+    }
+
+    public function test_cancelling_at_google_goes_back_to_the_login_page(): void
+    {
+        $this->get('/auth/google/callback?error=access_denied')
+            ->assertRedirect('/login')
+            ->assertSessionHasErrors('login');
+        $this->assertGuest();
+    }
+
+    public function test_a_google_only_account_can_set_a_password_without_an_old_one(): void
+    {
+        $this->googleReturns('g-123', 'budi@gmail.com');
+        $this->get('/auth/google/callback?code=x&state=y');
+        $user = User::where('google_id', 'g-123')->firstOrFail();
+
+        $this->get('/profile')->assertSee('Set a password')->assertDontSee('Current password');
+        $this->put('/profile/password', ['password' => 'rahasia123', 'password_confirmation' => 'rahasia123'])
+            ->assertSessionHasNoErrors();
+
+        $this->assertTrue($user->refresh()->hasPassword());
+        $this->post('/logout');
+        $this->post('/login', ['login' => 'budi', 'password' => 'rahasia123'])->assertRedirect('/');
+    }
+
+    public function test_a_google_only_account_cannot_log_in_with_an_empty_password(): void
+    {
+        $this->googleReturns('g-123', 'budi@gmail.com');
+        $this->get('/auth/google/callback?code=x&state=y');
+        $this->post('/logout');
+
+        $this->post('/login', ['login' => 'budi', 'password' => 'anything'])->assertSessionHasErrors('login');
+        $this->assertGuest();
+    }
+}

@@ -14,6 +14,9 @@ use Illuminate\Notifications\Notifiable;
  * @property string $username
  * @property string $name
  * @property string $email
+ * @property string|null $google_id
+ * @property string|null $avatar
+ * @property string|null $password  null for accounts that only log in with Google
  */
 class User extends Authenticatable
 {
@@ -51,6 +54,11 @@ class User extends Authenticatable
     }
 
     /** The profile, made on first use for accounts that have none yet. */
+    public function hasPassword(): bool
+    {
+        return filled($this->password);
+    }
+
     public function profileOrNew(): Profile
     {
         return $this->profile ?? $this->profile()->create();

@@ -209,7 +209,7 @@ deck instead of failing it, unless every part failed.
 | Localization | `lang/en/app.php`, `lang/id/*.php` (app, auth, pagination, validation); `__()` and `trans_choice()` in views; the ID / EN switch |
 | Session | Flash messages (`with('status')`), the chosen language (`session('locale')`), `regenerate()` on login, `invalidate()` on logout, "keep me logged in", `last_play_id` |
 | Middleware | `app/Http/Middleware/SetLocale.php` (added to the `web` group), `EnsureOwner.php` (alias `owner`, used as `owner:deck` and `owner:play`), plus `auth`, `guest` and `throttle`; registered in `bootstrap/app.php` |
-| Authentication | Manual login with `Auth::attempt` on username or email, `Auth::login` after registering, logout, remember me, rate limiting with `RateLimiter`, `current_password` check, hashed passwords |
+| Authentication | Log in with Google (Laravel Socialite, `Auth/GoogleController`: new accounts made, existing emails linked), manual login with `Auth::attempt` on username or email, `Auth::login` after registering, logout, remember me, rate limiting with `RateLimiter`, `current_password` check, hashed passwords |
 
 ### Database
 

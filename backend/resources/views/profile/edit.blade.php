@@ -31,10 +31,15 @@
         </section>
 
         <section class="card">
-            <h2>{{ __('app.profile.password') }}</h2>
+            <h2>{{ $user->hasPassword() ? __('app.profile.password') : __('app.profile.set_password') }}</h2>
+            @if ($user->google_id)
+                <p class="muted small">{{ $user->hasPassword() ? __('app.profile.google_linked') : __('app.profile.google_only') }}</p>
+            @endif
             <form method="post" action="{{ route('profile.password') }}" class="form">
                 @csrf @method('PUT')
-                <x-field name="current_password" type="password" bag="password" :label="__('app.profile.current_password')" autocomplete="current-password" />
+                @if ($user->hasPassword())
+                    <x-field name="current_password" type="password" bag="password" :label="__('app.profile.current_password')" autocomplete="current-password" />
+                @endif
                 <x-field name="password" type="password" bag="password" :label="__('app.profile.new_password')" :hint="__('app.auth.password_rule')" autocomplete="new-password" />
                 <x-field name="password_confirmation" type="password" bag="password" :label="__('app.auth.password_confirm')" autocomplete="new-password" />
                 <button class="button">{{ __('app.profile.change_password') }}</button>

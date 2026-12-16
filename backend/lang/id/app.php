@@ -43,6 +43,10 @@ return [
         'welcome' => 'Selamat datang di SlideQuest, :name! Unggah materi pertamamu untuk mulai.',
         'welcome_back' => 'Selamat datang kembali, :name.',
         'logged_out' => 'Kamu sudah keluar.',
+        'google' => 'Masuk dengan Google',
+        'or' => 'atau',
+        'google_cancelled' => 'Masuk dengan Google dibatalkan.',
+        'google_failed' => 'Gagal masuk dengan Google. Coba lagi, atau pakai username dan kata sandi.',
     ],
 
     'dashboard' => [
@@ -205,5 +209,8 @@ return [
         'change_password' => 'Ganti kata sandi',
         'password_saved' => 'Kata sandi diganti.',
         'member_since' => 'Bergabung sejak :date',
+        'set_password' => 'Buat kata sandi',
+        'google_only' => 'Akun ini masuk dengan Google. Buat kata sandi supaya bisa masuk juga dengan username atau email.',
+        'google_linked' => 'Akun ini tersambung ke Google: bisa masuk dengan dua cara.',
     ],
 ];

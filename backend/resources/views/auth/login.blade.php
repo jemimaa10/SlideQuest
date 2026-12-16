@@ -5,6 +5,7 @@
 @section('content')
     <h1>{{ __('app.auth.login_title') }}</h1>
     <p class="muted">{{ __('app.auth.login_intro') }}</p>
+    @include('partials.google-button')
     <form method="post" action="{{ route('login.store') }}" class="form" novalidate>
         @csrf
         <x-field name="login" :label="__('app.auth.login_field')" autocomplete="username" autofocus required />

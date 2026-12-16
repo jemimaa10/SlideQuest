@@ -55,6 +55,10 @@ Buka http://127.0.0.1:8000 dan login dengan `demo` / `password` (atau daftar aku
 - Ambil versi terbaru dari GitHub: `git pull`, lalu `php artisan migrate` di `backend`
   dan `tools\export_web.cmd`.
 
+## Login dengan Google (opsional)
+
+Cara membuat kunci Google dan mengisinya ada di [docs/GOOGLE-LOGIN.md](docs/GOOGLE-LOGIN.md).
+
 ## Online (Railway)
 
 Langkah deploy gratis ke Railway ada di [docs/DEPLOY-RAILWAY.md](docs/DEPLOY-RAILWAY.md).
