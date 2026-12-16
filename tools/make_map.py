@@ -171,15 +171,15 @@ def ground_floor():
     f.put(32, 13, "p")
     f.put(26, 8, "i")
     # lobby: reception, waiting area, the way in
-    f.put(18, 19, "rrmrr")
-    f.put(20, 20, "n")
+    # reception to the side, so the way in from the atrium stays open
+    f.put(16, 19, "rrmrr")
+    f.put(18, 18, "n")   # behind the counter
     f.put(25, 22, "qqq")
     f.put(26, 23, "c")
     f.put(25, 24, "qqq")
-    f.put(16, 19, "p")
     f.put(29, 19, "p")
     f.put(17, 25, "v")
-    f.put(16, 23, "i")
+    f.put(17, 23, "i")
     f.put(22, 26, "@")
     f.put(19, 27, "p")
     f.put(26, 27, "p")
@@ -190,7 +190,7 @@ def ground_floor():
     f.put(7, 6, "ttt")
     f.put(7, 7, "hhh")
     f.put(3, 10, "SS")
-    f.put(7, 10, "SSSS")
+    f.put(7, 10, "SSS")
     f.put(9, 5, "n")
     f.put(11, 3, "p")
     f.put(2, 14, "S")
@@ -203,15 +203,15 @@ def ground_floor():
     f.put(13, 27, "p")
     f.put(12, 20, "w")
     # nook
-    f.put(9, 14, "tt")
-    f.put(9, 15, "qq")
+    f.put(10, 15, "tt")
+    f.put(10, 16, "qq")
     f.put(11, 17, "p")
     # cafe
     f.put(35, 4, "rrmr")
     f.put(36, 3, "n")
     f.put(35, 7, "a")
     f.put(38, 7, "a")
-    f.put(35, 10, "a")
+    f.put(36, 11, "a")
     f.put(38, 10, "a")
     f.put(41, 9, "a")
     f.put(43, 12, "v")
@@ -282,12 +282,12 @@ def second_floor():
     f.put(38, 8, "hh")
     f.put(41, 7, "kk")
     f.put(41, 8, "hh")
-    f.put(35, 10, "kk")
-    f.put(35, 11, "hh")
-    f.put(38, 10, "kk")
-    f.put(38, 11, "hh")
-    f.put(41, 10, "kk")
-    f.put(41, 11, "hh")
+    f.put(36, 10, "kk")
+    f.put(36, 11, "hh")
+    f.put(39, 10, "kk")
+    f.put(39, 11, "hh")
+    f.put(42, 10, "kk")
+    f.put(42, 11, "hh")
     f.put(34, 14, "SS")
     f.put(37, 16, "p")
     f.put(43, 3, "p")
@@ -316,7 +316,7 @@ def second_floor():
     f.put(43, 19, "S")
     f.put(43, 20, "S")
     f.put(38, 25, "l l")
-    f.put(32, 19, "p")
+    f.put(43, 24, "p")
     return f
 
 
@@ -341,7 +341,7 @@ def third_floor():
     f.put(14, 13, "p")
     f.put(31, 13, "p")
     f.put(20, 19, "gg")
-    f.put(23, 13, "i")
+    f.put(26, 13, "i")
     # exam hall
     f.put(21, 3, "kBk")
     f.put(17, 6, "k k k")
@@ -478,6 +478,28 @@ def check():
             if len(sides) < 2:
                 problems.append("%s: door %s does not join two rooms" % (level.short, (x, y)))
 
+    # nothing may stand in a doorway: the 2 cells straight through each door, on both
+    # sides, stay free (the door cells themselves are D, or L for the boss door)
+    for level in LEVELS:
+        grid = level.grid
+        doors = set(level.doors) | {(x, y) for y in range(H) for x in range(W) if grid[y][x] == "L"}
+        for x, y in doors:
+            across = [(0, 1), (0, -1)] if grid[y][x - 1] in "#WMTKOEL" or grid[y][x + 1] in "#WMTKOEL" or grid[y][x] == "L" else [(1, 0), (-1, 0)]
+            if (x - 1, y) in doors or (x + 1, y) in doors:
+                across = [(0, 1), (0, -1)]
+            elif (x, y - 1) in doors or (x, y + 1) in doors:
+                across = [(1, 0), (-1, 0)]
+            for dx, dy in across:
+                for depth in (1, 2):
+                    cx, cy = x + dx * depth, y + dy * depth
+                    if not (0 <= cx < W and 0 <= cy < H):
+                        continue
+                    ch = grid[cy][cx]
+                    if ch in "#WMTKOEL":
+                        break
+                    if ch in PROPS or ch in "n^V:":
+                        problems.append("%s: %r at %s blocks the doorway at %s" % (level.short, ch, (cx, cy), (x, y)))
+
     # reachability from the start, riding escalators, boss door open
     def walkable(li, x, y):
         return 0 <= x < W and 0 <= y < H and LEVELS[li].grid[y][x] not in BLOCKING or LEVELS[li].grid[y][x] == "L"
@@ -588,7 +610,7 @@ def lab_floor():
     f.put(9, 3, "AAAA")
     f.put(9, 4, "hhhh")
     f.put(2, 6, "G")
-    f.put(6, 6, "R")
+    f.put(4, 6, "R")
     f.put(10, 6, "kCk")
     f.put(14, 7, "b")
     f.put(13, 4, "n")
@@ -624,8 +646,8 @@ def lab_floor():
     f.put(27, 10, "n")
     # chem lab
     f.put(2, 14, "HHH")
-    f.put(6, 14, "FF")
-    f.put(9, 14, "SS")
+    f.put(8, 14, "FF")
+    f.put(10, 14, "SS")
     f.put(2, 16, "AAAA")
     f.put(2, 17, "hhhh")
     f.put(7, 16, "AAAA")
@@ -638,12 +660,12 @@ def lab_floor():
     f.put(10, 24, "b")
     f.put(11, 21, "n")
     # mess hall: galley along the wall, tables
-    f.put(14, 14, "QQQQQ")
-    f.put(19, 14, "F")
-    f.put(20, 14, "QQ")
+    # the galley along the wall either side of the way in
+    f.put(13, 14, "QQQQ")
+    f.put(22, 14, "F")
     f.put(23, 14, "v")
     f.put(24, 14, "w")
-    f.put(17, 15, "n")
+    f.put(15, 15, "n")
     f.put(15, 17, "ttt")
     f.put(15, 18, "hhh")
     f.put(20, 17, "ttt")
@@ -657,9 +679,8 @@ def lab_floor():
     f.put(25, 16, "p")
     # crew quarters: sleep pods, lockers, a sofa by the TV
     f.put(27, 14, "N")
-    f.put(29, 14, "N")
-    f.put(31, 14, "N")
-    f.put(33, 14, "l")
+    f.put(32, 14, "N")
+    f.put(33, 16, "l")
     f.put(28, 17, "fff")
     f.put(29, 19, "c")
     f.put(27, 22, "N")
@@ -669,12 +690,12 @@ def lab_floor():
     f.put(27, 24, "p")
     f.put(32, 19, "n")
     # storage: crates, a rack, the sorting terminal
-    f.put(35, 14, "UU")
+    f.put(35, 14, "U")
     f.put(38, 14, "UU")
     f.put(35, 16, "U")
     f.put(37, 18, "kC")
-    f.put(35, 20, "xx")
-    f.put(36, 22, "UU")
+    f.put(38, 21, "xx")
+    f.put(36, 23, "UU")
     return f
 
 
