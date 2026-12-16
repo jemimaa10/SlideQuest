@@ -22,7 +22,12 @@ class ProfileController extends Controller
     public function update(UpdateProfileRequest $request): RedirectResponse
     {
         $user = $request->user();
-        $user->update($request->only('name', 'username', 'email'));
+        $user->fill($request->only('name', 'username', 'email'));
+        if ($user->isDirty('email')) {
+            // nobody has checked the new address yet (Google login relies on this)
+            $user->forceFill(['email_verified_at' => null]);
+        }
+        $user->save();
         $user->profile()->updateOrCreate([], $request->only('institution', 'major', 'bio', 'locale'));
         $request->session()->put('locale', $request->input('locale'));
 

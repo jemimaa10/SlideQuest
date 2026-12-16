@@ -6,11 +6,16 @@ use RuntimeException;
 use ZipArchive;
 
 /**
- * Writes a bare-bones .pptx (titles, bullet text, tables, speaker notes) for
- * tests and for the sample deck. It has just the parts PptxParser reads;
- * PowerPoint itself may refuse to open it.
+ * Writes a bare-bones .pptx (titles, bullet text, tables, speaker notes,
+ * SmartArt) for tests and for the sample deck. It has just the parts
+ * PptxParser reads; PowerPoint itself may refuse to open it.
  *
  * Each slide: ['title' => string, 'lines' => string[], 'table' => string[][], 'notes' => string]
+ * and, all optional, for tests:
+ *   'smartart' => string[]  text of one SmartArt diagram, one string per box
+ *   'hidden'   => bool      hidden in PowerPoint (show="0")
+ *   'padding'  => int       bytes of XML comment added to the slide, to make it
+ *                           unzip much larger than it is in the zip
  */
 class MinimalPptx
 {
@@ -20,6 +25,8 @@ class MinimalPptx
     private const REL = 'http://schemas.openxmlformats.org/package/2006/relationships';
     private const T_SLIDE = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships/slide';
     private const T_NOTES = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships/notesSlide';
+    private const T_DIAGRAM = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships/diagramData';
+    private const DGM = 'http://schemas.openxmlformats.org/drawingml/2006/diagram';
 
     /** @param  array<int, array<string, mixed>>  $slides */
     public static function write(string $path, array $slides): void
@@ -36,10 +43,17 @@ class MinimalPptx
             $ids .= '<p:sldId id="'.(255 + $n).'" r:id="rId'.$n.'"/>';
             $rels .= '<Relationship Id="rId'.$n.'" Type="'.self::T_SLIDE.'" Target="slides/slide'.$n.'.xml"/>';
             $zip->addFromString("ppt/slides/slide{$n}.xml", self::slideXml($slide));
+            $slideRels = '';
             if (($slide['notes'] ?? '') !== '') {
-                $zip->addFromString("ppt/slides/_rels/slide{$n}.xml.rels", self::xml('<Relationships xmlns="'.self::REL.'">'
-                    .'<Relationship Id="rId1" Type="'.self::T_NOTES.'" Target="../notesSlides/notesSlide'.$n.'.xml"/></Relationships>'));
+                $slideRels .= '<Relationship Id="rId1" Type="'.self::T_NOTES.'" Target="../notesSlides/notesSlide'.$n.'.xml"/>';
                 $zip->addFromString("ppt/notesSlides/notesSlide{$n}.xml", self::notesXml($slide['notes']));
+            }
+            if (! empty($slide['smartart'])) {
+                $slideRels .= '<Relationship Id="rId2" Type="'.self::T_DIAGRAM.'" Target="../diagrams/data'.$n.'.xml"/>';
+                $zip->addFromString("ppt/diagrams/data{$n}.xml", self::diagramXml($slide['smartart']));
+            }
+            if ($slideRels !== '') {
+                $zip->addFromString("ppt/slides/_rels/slide{$n}.xml.rels", self::xml('<Relationships xmlns="'.self::REL.'">'.$slideRels.'</Relationships>'));
             }
         }
 
@@ -72,8 +86,36 @@ class MinimalPptx
             }
             $shapes .= '<p:graphicFrame><a:graphic><a:graphicData><a:tbl>'.$rows.'</a:tbl></a:graphicData></a:graphic></p:graphicFrame>';
         }
+        if (! empty($slide['smartart'])) {
+            // the boxes' text lives in the diagram data part (rId2), not here
+            $shapes .= '<p:graphicFrame><a:graphic><a:graphicData uri="'.self::DGM.'">'
+                .'<dgm:relIds xmlns:dgm="'.self::DGM.'" r:dm="rId2" r:lo="" r:qs="" r:cs=""/>'
+                .'</a:graphicData></a:graphic></p:graphicFrame>';
+        }
+        $show = ! empty($slide['hidden']) ? ' show="0"' : '';
+        $padding = ($slide['padding'] ?? 0) > 0 ? '<!--'.str_repeat('x', $slide['padding']).'-->' : '';
 
-        return self::xml('<p:sld xmlns:p="'.self::P.'" xmlns:a="'.self::A.'" xmlns:r="'.self::R.'"><p:cSld><p:spTree>'.$shapes.'</p:spTree></p:cSld></p:sld>');
+        return self::xml('<p:sld xmlns:p="'.self::P.'" xmlns:a="'.self::A.'" xmlns:r="'.self::R.'"'.$show.'>'
+            .$padding.'<p:cSld><p:spTree>'.$shapes.'</p:spTree></p:cSld></p:sld>');
+    }
+
+    /**
+     * A SmartArt data part: a root point without text, one point per box and
+     * the empty connector points PowerPoint adds between them.
+     *
+     * @param  string[]  $boxes
+     */
+    private static function diagramXml(array $boxes): string
+    {
+        $points = '<dgm:pt modelId="0" type="doc"><dgm:prSet/><dgm:spPr/><dgm:t><a:bodyPr/><a:p><a:endParaRPr/></a:p></dgm:t></dgm:pt>';
+        foreach (array_values($boxes) as $i => $text) {
+            $points .= '<dgm:pt modelId="'.($i + 1).'"><dgm:prSet/><dgm:spPr/><dgm:t><a:bodyPr/>'
+                .'<a:p><a:r><a:t>'.self::esc($text).'</a:t></a:r></a:p></dgm:t></dgm:pt>'
+                .'<dgm:pt modelId="p'.($i + 1).'" type="parTrans"><dgm:prSet/><dgm:spPr/><dgm:t><a:bodyPr/><a:p><a:endParaRPr/></a:p></dgm:t></dgm:pt>'
+                .'<dgm:pt modelId="s'.($i + 1).'" type="sibTrans"><dgm:prSet/><dgm:spPr/><dgm:t><a:bodyPr/><a:p><a:endParaRPr/></a:p></dgm:t></dgm:pt>';
+        }
+
+        return self::xml('<dgm:dataModel xmlns:dgm="'.self::DGM.'" xmlns:a="'.self::A.'"><dgm:ptLst>'.$points.'</dgm:ptLst><dgm:cxnLst/></dgm:dataModel>');
     }
 
     private static function notesXml(string $notes): string

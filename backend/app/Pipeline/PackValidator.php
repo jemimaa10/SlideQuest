@@ -26,6 +26,15 @@ class PackValidator
     /** @var string[] */
     private array $examples = [];
 
+    /** @var string[] kept items a person should look at, e.g. "sequence \"X\"" */
+    private array $unsupported = [];
+
+    /** Categories that had more than MAX_GROUPS groups. */
+    private int $trimmed = 0;
+
+    /** The sort game has room for this many bins. */
+    private const MAX_GROUPS = 3;
+
     /**
      * @param  string  $deckText  all slide text the answers must come from
      * @param  int  $slideCount  number of slides in the deck
@@ -48,6 +57,8 @@ class PackValidator
     {
         $this->dropped = [];
         $this->examples = [];
+        $this->unsupported = [];
+        $this->trimmed = 0;
         $clean = [];
         $seen = [];
 
@@ -108,6 +119,44 @@ class PackValidator
         return $found / count($words) >= 0.75;
     }
 
+    /** True when fewer than half of these phrases appear in the slides. */
+    private function mostlyMissing(array $phrases): bool
+    {
+        $found = count(array_filter($phrases, fn ($p) => $this->appearsInDeck($p)));
+
+        return $found * 2 < count($phrases);
+    }
+
+    /**
+     * The game shows the definition and asks for the term, so the term must
+     * not be printed inside it. Whole words only, so a short term like "IP"
+     * leaves "ship" alone. A term with an abbreviation, e.g. "Abstract Data
+     * Type (ADT)", hides both the long form and "ADT".
+     */
+    public static function hideTerm(string $term, string $definition): string
+    {
+        $variants = [$term];
+        // a space before "(" is needed: "O(n)" is one term, not "O" short for "n"
+        if (preg_match('/^(.+?)\s+\((.+)\)$/u', $term, $m)) {
+            // parts first: the whole term would swallow "(ADT" and leave a stray ")"
+            $variants = [$m[1], $m[2], $term];
+        }
+        foreach ($variants as $variant) {
+            $words = explode(' ', self::normalize($variant));
+            if ($words === ['']) {
+                continue;
+            }
+            // words of the term, with any punctuation or spaces between them
+            $body = implode('[^\p{L}\p{N}]+', array_map(fn ($w) => preg_quote($w, '/'), $words));
+            // symbols that are part of the name: "C++" must not hide the "C" in "based on C"
+            $lead = preg_match('/^[.#]+/u', $variant, $s) ? preg_quote($s[0], '/') : '';
+            $trail = preg_match('/[+#)]+$/u', $variant, $s) ? preg_quote($s[0], '/') : '';
+            $definition = preg_replace('/(?<![\p{L}\p{N}])'.$lead.$body.$trail.'(?![\p{L}\p{N}])/iu', '___', $definition) ?? $definition;
+        }
+
+        return $definition;
+    }
+
     private function definition(array $item): ?array
     {
         $term = $this->text($item['term'] ?? '', 80);
@@ -121,6 +170,10 @@ class PackValidator
         }
         if (! $this->appearsInDeck($term)) {
             return $this->drop('term not found in the slides', $term);
+        }
+        $definition = self::hideTerm($term, $definition);
+        if (self::normalize(str_replace('___', ' ', $definition)) === '') {
+            return $this->drop('definition is only the term');
         }
 
         return ['type' => 'definition', 'term' => $term, 'definition' => $definition, 'slide' => $slide];
@@ -143,8 +196,13 @@ class PackValidator
         if ($slide === null) {
             return $this->drop('bad slide number');
         }
+        $steps = array_slice($steps, 0, 8);
+        // steps are often reworded, so this is a hint for the reviewer, not a drop
+        if ($this->mostlyMissing($steps)) {
+            $this->unsupported[] = "sequence \"{$title}\"";
+        }
 
-        return ['type' => 'sequence', 'title' => $title, 'steps' => array_slice($steps, 0, 8), 'slide' => $slide];
+        return ['type' => 'sequence', 'title' => $title, 'steps' => $steps, 'slide' => $slide];
     }
 
     private function category(array $item): ?array
@@ -174,11 +232,24 @@ class PackValidator
             }
         }
         $groups = array_filter($groups, fn ($members) => $members !== []);
+        $trimmed = count($groups) > self::MAX_GROUPS;
+        if ($trimmed) {
+            // the sort game has 3 bins: keep the largest groups, in their order
+            $sizes = array_map('count', $groups);
+            arsort($sizes);
+            $keep = array_slice(array_keys($sizes), 0, self::MAX_GROUPS);
+            $groups = array_filter($groups, fn ($name) => in_array($name, $keep, true), ARRAY_FILTER_USE_KEY);
+        }
         if (count($groups) < 2 || count(array_merge(...array_values($groups))) < 4) {
             return $this->drop('category with fewer than 2 groups or 4 items');
         }
         if ($slide === null) {
             return $this->drop('bad slide number');
+        }
+        // counted only for kept categories, so the warning matches what is left
+        $this->trimmed += $trimmed ? 1 : 0;
+        if ($this->mostlyMissing(array_merge(...array_values($groups)))) {
+            $this->unsupported[] = 'category "'.implode(' / ', array_keys($groups)).'"';
         }
 
         return ['type' => 'category', 'groups' => $groups, 'slide' => $slide];
@@ -190,9 +261,13 @@ class PackValidator
         $answer = $this->text($item['answer'] ?? '', 120);
         $slide = $this->slide($item['slide'] ?? null);
         $distractors = [];
+        // compared by normal form, so "Queue" and "queue." count as one option
+        $taken = [self::normalize($answer) => true];
         foreach ((array) ($item['distractors'] ?? []) as $d) {
             $d = $this->text($d, 120);
-            if ($d !== '' && self::normalize($d) !== self::normalize($answer) && ! in_array($d, $distractors, true)) {
+            $key = self::normalize($d);
+            if ($key !== '' && ! isset($taken[$key])) {
+                $taken[$key] = true;
                 $distractors[] = $d;
             }
         }
@@ -251,6 +326,16 @@ class PackValidator
         }
         if ($this->examples !== []) {
             $warnings[] = 'Not found in the slides: '.implode(', ', $this->examples).'.';
+        }
+        if ($this->trimmed > 0) {
+            $warnings[] = "Kept only the 3 largest groups in {$this->trimmed} categor".($this->trimmed === 1 ? 'y' : 'ies').'.';
+        }
+        if ($this->unsupported !== []) {
+            $unsupported = array_values(array_unique($this->unsupported));
+            $shown = array_slice($unsupported, 0, 5);
+            $more = count($unsupported) - count($shown);
+            $warnings[] = 'Please check: most of the words in '.implode(', ', $shown).($more > 0 ? " and {$more} more" : '')
+                .' are not in the slides.';
         }
 
         return $warnings;

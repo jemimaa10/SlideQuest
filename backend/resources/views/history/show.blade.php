@@ -65,14 +65,19 @@
             </thead>
             <tbody>
                 @forelse ($play->results ?? [] as $row)
-                    @php $pct = $row['total'] > 0 ? round($row['correct'] / $row['total'] * 100) : 0; @endphp
+                    @php
+                        // older rows were saved before correct <= total was checked
+                        $rowTotal = max(0, (int) $row['total']);
+                        $rowCorrect = min(max(0, (int) $row['correct']), $rowTotal);
+                        $pct = $rowTotal > 0 ? round($rowCorrect / $rowTotal * 100) : 0;
+                    @endphp
                     <tr>
                         <td>{{ $row['room'] }}</td>
                         <td>{{ $modeNames[$row['mode']] ?? $row['mode'] }}</td>
                         <td>
                             <div class="score">
                                 <div class="bar"><span style="width: {{ $pct }}%"></span></div>
-                                {{ $row['correct'] }}/{{ $row['total'] }}
+                                {{ $rowCorrect }}/{{ $rowTotal }}
                             </div>
                         </td>
                     </tr>

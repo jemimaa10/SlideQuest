@@ -63,7 +63,22 @@ class GoogleController extends Controller
             return redirect()->route('login')->withErrors(['login' => __('app.auth.google_failed')]);
         }
 
-        $user = User::where('google_id', $google->getId())->first() ?? User::where('email', $email)->first();
+        $verified = self::emailVerified($google);
+        $user = User::where('google_id', $google->getId())->first();
+        if ($user === null) {
+            // linking by email is only safe when Google has checked the address
+            if (! $verified) {
+                return redirect()->route('login')->withErrors(['login' => __('app.auth.google_unverified')]);
+            }
+            $user = User::where('email', $email)->first();
+            // never verified, or tied to another Google account: whoever set that
+            // account up may not own this address
+            $doubtful = $user !== null && ($user->email_verified_at === null
+                || ($user->google_id !== null && $user->google_id !== $google->getId()));
+            if ($doubtful) {
+                self::lockOutOthers($user);
+            }
+        }
         $isNew = $user === null;
         if ($isNew) {
             $user = DB::transaction(function () use ($google, $email) {
@@ -78,10 +93,12 @@ class GoogleController extends Controller
                 return $user;
             });
         }
+        // the address counts as verified only if it is the one Google just checked
+        $nowVerified = $verified && $user->email === $email;
         $user->forceFill([
             'google_id' => $google->getId(),
             'avatar' => $google->getAvatar(),
-            'email_verified_at' => $user->email_verified_at ?? now(),
+            'email_verified_at' => $user->email_verified_at ?? ($nowVerified ? now() : null),
         ])->save();
 
         Auth::login($user, remember: true);
@@ -90,6 +107,31 @@ class GoogleController extends Controller
 
         return redirect()->intended(route('dashboard'))
             ->with('status', __($isNew ? 'app.auth.welcome' : 'app.auth.welcome_back', ['name' => $user->name]));
+    }
+
+    /** Google's own "email_verified" claim; a missing claim counts as not verified. */
+    private static function emailVerified(\Laravel\Socialite\Contracts\User $google): bool
+    {
+        $raw = method_exists($google, 'getRaw') ? $google->getRaw() : [];
+
+        return filter_var($raw['email_verified'] ?? false, FILTER_VALIDATE_BOOLEAN);
+    }
+
+    /**
+     * An account whose email was never verified is about to be linked to the real owner
+     * of that address. Whoever typed that email in (maybe not the owner) may know its
+     * password, so the password, the "keep me logged in" token and other logins all go.
+     * The owner can set a new password on the profile page.
+     */
+    private static function lockOutOthers(User $user): void
+    {
+        $user->forceFill(['password' => null, 'remember_token' => Str::random(60)])->save();
+        if (config('session.driver') === 'database') {
+            DB::connection(config('session.connection'))
+                ->table(config('session.table', 'sessions'))
+                ->where('user_id', $user->id)
+                ->delete();
+        }
     }
 
     /** A username from the email ("budi.s@gmail.com" -> "budi.s"), with a number if taken. */

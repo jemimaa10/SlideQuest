@@ -75,6 +75,7 @@ func _run() -> void:
 		_fail("no student walked anywhere")
 	print("whole building: %d of %d right" % [main.total_correct, main.total_questions])
 	await _check_resume(main)
+	_test_sort_rounds()
 	print("SELFTEST PASS" if failures == 0 else "SELFTEST FAIL (%d)" % failures)
 	quit(failures)
 
@@ -119,3 +120,23 @@ func _reachable(main: Node, station: Vector2i) -> bool:
 func _fail(message: String) -> void:
 	failures += 1
 	print("FAIL: " + message)
+
+
+## A Sort It Out round takes its bins from one category only, at most MAX_BINS.
+func _test_sort_rounds() -> void:
+	var builder = load("res://scripts/pack_builder.gd")
+	var pack := {"items": [
+		{"type": "category", "slide": 1, "groups": {"Stack": ["push", "pop"], "Queue": ["enqueue", "dequeue"]}},
+		{"type": "category", "slide": 2, "groups": {"TCP": ["handshake", "ordered", "reliable"], "UDP": ["datagram", "no handshake", "fast"],
+			"ICMP": ["ping"], "ARP": ["MAC lookup"]}},
+	]}
+	var used := {}
+	for i in 2:
+		var data: Dictionary = builder.mode_data(pack, "sort", used)
+		var bins: Array = data.get("bins", [])
+		var mixed: bool = ("Stack" in bins or "Queue" in bins) and ("TCP" in bins or "UDP" in bins)
+		if bins.size() < 2 or bins.size() > builder.MAX_BINS or mixed:
+			_fail("sort round %d mixes categories or has the wrong bins: %s" % [i + 1, bins])
+		for key in data.get("keys", []):
+			used[key] = true
+	print("sort rounds: one category each")

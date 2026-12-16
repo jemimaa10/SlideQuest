@@ -56,6 +56,7 @@ return [
         'or' => 'atau',
         'google_cancelled' => 'Masuk dengan Google dibatalkan.',
         'google_failed' => 'Gagal masuk dengan Google. Coba lagi, atau pakai username dan kata sandi.',
+        'google_unverified' => 'Email akun Google kamu belum terverifikasi, jadi belum bisa dipakai untuk masuk di sini.',
     ],
 
     'dashboard' => [
@@ -238,6 +239,7 @@ return [
         'rotate' => 'Putar HP ke posisi miring',
         'rotate_hint' => 'Game dimainkan dalam mode landscape. Putar HP-mu, atau ketuk tombol untuk main layar penuh.',
         'controls_touch' => 'Ketuk lantai untuk jalan, ketuk komputer atau orang untuk memakainya (atau tombol bulat Use). Tombol Map ada di kiri bawah.',
+        'expired' => 'Permainan itu terlalu lama dibiarkan belum selesai. Mulai permainan baru.',
         'not_playable' => 'Materi ini belum punya soal untuk dimainkan.',
         'not_built' => 'Versi web game belum dibuat',
         'not_built_hint' => 'Jalankan :cmd dari folder project, lalu muat ulang halaman ini.',

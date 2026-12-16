@@ -63,6 +63,11 @@ class PlayController extends Controller
         if ($play->isFinished()) {
             return redirect()->route('history.show', $play);
         }
+        if ($play->isExpired()) {
+            // the game would refuse this old token: back to the deck, which offers
+            // Play when it can still be played
+            return redirect()->route('decks.show', $play->deck_id)->with('status', __('app.play.expired'));
+        }
         $play->load('deck');
 
         return view('plays.show', [

@@ -156,6 +156,126 @@ class PlayFlowTest extends TestCase
             ->assertUnprocessable()
             ->assertJsonValidationErrors(['total', 'results.0.mode', 'results.0.correct']);
         $this->getJson('/api/plays/not-a-token')->assertNotFound();
+
+        // a row can't score more than it asked, and the numbers stay small
+        $this->postJson("/api/plays/{$play->token}/finish", ['correct' => 1, 'total' => 1, 'results' => [
+            ['room' => 'Library', 'mode' => 'mcq', 'correct' => 5, 'total' => 1],
+            ['room' => 'Lab', 'mode' => 'mcq', 'correct' => 1, 'total' => 999999],
+        ]])->assertUnprocessable()->assertJsonValidationErrors(['results.0.correct', 'results.1.total']);
+        $this->assertSame(Play::PLAYING, $play->refresh()->status);
+    }
+
+    public function test_only_the_known_keys_of_a_row_are_saved(): void
+    {
+        $play = $this->startPlay();
+        $this->travel(2)->minutes(); // past the shortest believable game
+
+        $this->postJson("/api/plays/{$play->token}/finish", ['correct' => 3, 'total' => 4, 'results' => [
+            ['room' => 'Library', 'mode' => 'mcq', 'correct' => 3, 'total' => 4, 'blob' => str_repeat('x', 1000)],
+        ]])->assertOk();
+
+        $this->assertSame([['room' => 'Library', 'mode' => 'mcq', 'correct' => 3, 'total' => 4]], $play->refresh()->results);
+    }
+
+    public function test_a_play_is_finished_only_once_even_when_two_requests_race(): void
+    {
+        $play = $this->startPlay();
+        $this->travel(2)->minutes(); // past the shortest believable game
+        // a second copy loaded before the first request saved, like a parallel request
+        $stale = Play::findOrFail($play->id);
+
+        $this->assertTrue($play->finish(3, 4, [['room' => 'Library', 'mode' => 'mcq', 'correct' => 3, 'total' => 4]]));
+        $this->assertFalse($stale->finish(4, 4, []));
+
+        // the first result stays, and the stale copy now shows it
+        $play->refresh();
+        $this->assertSame(3, $play->correct);
+        $this->assertSame('Library', $play->results[0]['room']);
+        $this->assertSame(3, $stale->correct);
+        $this->assertTrue($stale->isFinished());
+
+        $this->postJson("/api/plays/{$play->token}/finish", ['correct' => 4, 'total' => 4, 'results' => []])->assertStatus(409);
+        $this->assertSame(3, $play->refresh()->correct);
+    }
+
+    public function test_the_endpoint_gives_409_when_another_request_finished_first(): void
+    {
+        $play = $this->startPlay();
+        $this->travel(2)->minutes(); // past the shortest believable game
+        // right after the route loads the play (still "playing"), another request finishes it
+        $done = false;
+        Play::retrieved(function (Play $loaded) use (&$done) {
+            if (! $done) {
+                $done = true;
+                Play::query()->whereKey($loaded->id)->toBase()->update(['status' => Play::FINISHED, 'correct' => 1, 'total' => 4]);
+            }
+        });
+
+        $this->postJson("/api/plays/{$play->token}/finish", ['correct' => 4, 'total' => 4, 'results' => []])->assertStatus(409);
+        $this->assertSame(1, $play->refresh()->correct);
+    }
+
+    public function test_an_abandoned_game_cannot_be_loaded_or_finished(): void
+    {
+        $play = $this->startPlay();
+        $this->travel(Play::OPEN_HOURS - 1)->hours();
+        $this->getJson("/api/plays/{$play->token}")->assertOk();
+
+        $this->travel(2)->hours();
+        $this->getJson("/api/plays/{$play->token}")->assertStatus(410);
+
+        // the page of that game sends the player back to the deck, with a message
+        $this->get("/play/{$play->id}")->assertRedirect("/decks/{$this->deck->id}")
+            ->assertSessionHas('status', __('app.play.expired'));
+
+        $this->travel(Play::FINISH_GRACE_HOURS)->hours();
+        $this->postJson("/api/plays/{$play->token}/finish", ['correct' => 1, 'total' => 1, 'results' => []])->assertStatus(410);
+        $this->assertSame(Play::PLAYING, $play->refresh()->status);
+    }
+
+    public function test_a_saved_game_stays_open_for_days_after_its_last_save(): void
+    {
+        $play = $this->startPlay();
+        $progress = ['done' => ['12,7'], 'results' => [], 'used' => [], 'modes' => ['mcq'], 'cell' => [14, 8]];
+        $this->postJson("/api/plays/{$play->token}/progress", $progress)->assertOk();
+
+        // the next day, well past OPEN_HOURS: still offered and still loads
+        $this->travel(Play::OPEN_HOURS + 24)->hours();
+        $this->getJson("/api/plays/{$play->token}")->assertOk()->assertJsonPath('progress.done', ['12,7']);
+        $this->assertSame(1, $this->user->plays()->inProgress()->count());
+
+        // saving again starts the days over
+        $this->postJson("/api/plays/{$play->token}/progress", $progress)->assertOk();
+        $this->travel(Play::SAVED_OPEN_DAYS)->days();
+        $this->travel(-1)->hours();
+        $this->getJson("/api/plays/{$play->token}")->assertOk();
+
+        // left too long after the last save: gone from "Continue" and refused
+        $this->travel(2)->hours();
+        $this->assertSame(0, $this->user->plays()->inProgress()->count());
+        $this->getJson("/api/plays/{$play->token}")->assertStatus(410);
+        $this->travel(Play::FINISH_GRACE_HOURS)->hours();
+        $this->postJson("/api/plays/{$play->token}/progress", $progress)->assertStatus(410);
+    }
+
+    public function test_a_game_loaded_just_in_time_can_still_save_its_result(): void
+    {
+        $play = $this->startPlay();
+        $this->travel(Play::OPEN_HOURS - 1)->hours();
+        $this->getJson("/api/plays/{$play->token}")->assertOk();
+
+        // played for two hours, past the load limit but within the grace time
+        $this->travel(2)->hours();
+        $this->postJson("/api/plays/{$play->token}/finish", ['correct' => 1, 'total' => 1, 'results' => []])->assertOk();
+        $this->assertSame(Play::FINISHED, $play->refresh()->status);
+    }
+
+    public function test_old_rows_with_odd_numbers_show_clamped(): void
+    {
+        $play = $this->startPlay();
+        $play->finish(1, 1, [['room' => 'Library', 'mode' => 'mcq', 'correct' => 999999, 'total' => 1]]);
+
+        $this->get("/history/{$play->id}")->assertOk()->assertSee('1/1')->assertDontSee('999999')->assertSee('width: 100%', false);
     }
 
     public function test_a_deck_without_items_cannot_be_played(): void

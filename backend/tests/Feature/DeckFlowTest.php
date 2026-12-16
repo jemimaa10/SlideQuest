@@ -99,6 +99,15 @@ class DeckFlowTest extends TestCase
         $this->assertSame(0, Deck::count());
     }
 
+    public function test_generate_again_is_refused_while_the_deck_is_working(): void
+    {
+        $deck = $this->upload();
+        $deck->update(['status' => Deck::PROCESSING]);
+
+        $this->post("/decks/{$deck->id}/retry")->assertStatus(409);
+        $this->assertSame(Deck::PROCESSING, $deck->fresh()->status);
+    }
+
     public function test_a_broken_pptx_fails_with_a_message(): void
     {
         $file = UploadedFile::fake()->createWithContent('broken.pptx', 'not a zip');

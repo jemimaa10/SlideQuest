@@ -55,6 +55,49 @@ class AuthTest extends TestCase
 
         $this->post('/login', ['login' => 'SITI@example.com', 'password' => 'rahasia123'])->assertRedirect('/');
         $this->assertAuthenticatedAs($user);
+
+        // a phone keyboard that capitalises the first letter must not matter
+        $this->post('/logout');
+        $this->post('/login', ['login' => 'Siti', 'password' => 'rahasia123'])->assertRedirect('/');
+        $this->assertAuthenticatedAs($user);
+    }
+
+    public function test_register_attempts_are_limited(): void
+    {
+        for ($i = 0; $i < 5; $i++) {
+            $this->post('/register', ['name' => ''])->assertSessionHasErrors('name');
+        }
+        $this->post('/register', [
+            'name' => 'Budi', 'username' => 'budi', 'email' => 'budi@example.com',
+            'password' => 'rahasia123', 'password_confirmation' => 'rahasia123',
+        ])->assertStatus(429);
+        $this->assertSame(0, User::count());
+    }
+
+    public function test_game_api_calls_do_not_use_up_the_register_limit(): void
+    {
+        // a class playing on one network: the game's API calls come from the same IP
+        for ($i = 0; $i < 10; $i++) {
+            $this->getJson('/api/plays/no-such-token');
+        }
+        $this->post('/register', [
+            'name' => 'Budi', 'username' => 'budi', 'email' => 'budi@example.com',
+            'password' => 'rahasia123', 'password_confirmation' => 'rahasia123',
+        ])->assertRedirect('/');
+        $this->assertSame(1, User::count());
+    }
+
+    public function test_changing_the_email_clears_its_verification(): void
+    {
+        $user = User::factory()->create(['email' => 'old@example.com']);
+        $form = ['name' => $user->name, 'username' => $user->username, 'email' => 'old@example.com', 'locale' => 'en'];
+
+        $this->actingAs($user)->put('/profile', $form)->assertSessionHasNoErrors();
+        $this->assertNotNull($user->refresh()->email_verified_at, 'same email: still verified');
+
+        $this->put('/profile', ['email' => 'new@example.com'] + $form)->assertSessionHasNoErrors();
+        $this->assertSame('new@example.com', $user->refresh()->email);
+        $this->assertNull($user->email_verified_at);
     }
 
     public function test_a_wrong_password_is_refused_and_attempts_are_limited(): void

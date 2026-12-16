@@ -8,7 +8,8 @@ namespace App\Pipeline\Extractors;
  *
  *   "Stack: a collection where ..."          -> definition
  *   "Queue adalah struktur data ..."          -> definition
- *   a slide titled "Steps / Langkah / Proses" -> sequence of its bullets
+ *   a slide titled "Steps / Langkah / Tahap"  -> sequence of its bullets
+ *   a numbered list 1. 2. 3.                  -> sequence
  *   a comparison table "Stack | Queue"        -> category
  *
  * Multiple-choice questions are left to the game, which builds them from the
@@ -16,7 +17,18 @@ namespace App\Pipeline\Extractors;
  */
 class HeuristicExtractor implements Extractor
 {
-    private const SEQUENCE_TITLE = '/\b(steps?|process|procedure|algorithm|how to|phases?|stages?|lifecycle|life cycle|langkah|tahap(an)?|proses|alur|cara|prosedur)\b/iu';
+    /**
+     * Titles that promise an order. "Process" or "algorithm" alone do not:
+     * "Process vs Thread" or "Algorithm Analysis" are not lists of steps.
+     */
+    private const SEQUENCE_TITLE = '/\b(steps?|procedures?|how to|phases?|stages?|lifecycle|life cycle|langkah|tahap(an)?|cara|prosedur)\b/iu';
+
+    /** "Label: text" lines that are not terms, e.g. "Example: ..." or "Catatan: ...". */
+    private const NOT_A_LABEL = [
+        'example', 'examples', 'contoh', 'note', 'notes', 'catatan', 'misal', 'misalnya', 'e.g', 'i.e',
+        'definition', 'definisi', 'keterangan', 'tujuan', 'goal', 'goals', 'summary', 'ringkasan',
+        'kesimpulan', 'conclusion', 'reference', 'references', 'referensi', 'sumber', 'source', 'tip', 'tips',
+    ];
 
     /** Sentences that start like this are statements, not "Term is ..." definitions. */
     private const NOT_A_TERM = '/^(this|that|these|those|it|there|here|he|she|they|we|you|i|which|what|who|ini|itu|hal|dia|mereka|kita|kami|anda|yang|apa)\b/iu';
@@ -46,9 +58,11 @@ class HeuristicExtractor implements Extractor
             }
 
             $plain = array_values(array_filter($lines, fn ($l) => ! str_contains($l, ' | ')));
-            if (preg_match(self::SEQUENCE_TITLE, $slide['title']) && count($plain) >= 3 && count($plain) <= 8) {
+            // "X vs Y" lists differences, which have no order, even when numbered
+            $comparison = preg_match(self::COMPARISON_TITLE, $slide['title']);
+            if (! $comparison && preg_match(self::SEQUENCE_TITLE, $slide['title']) && count($plain) >= 3 && count($plain) <= 8) {
                 $items[] = ['type' => 'sequence', 'title' => $slide['title'], 'steps' => $plain, 'slide' => $slide['number']];
-            } elseif ($this->isNumberedList($slide['lines'])) {
+            } elseif (! $comparison && $this->isNumberedList($slide['lines'])) {
                 $items[] = ['type' => 'sequence', 'title' => $slide['title'] ?: 'Steps', 'steps' => $plain, 'slide' => $slide['number']];
             }
 
@@ -75,6 +89,9 @@ class HeuristicExtractor implements Extractor
             && ! preg_match(self::NOT_A_TERM, $m[1])) {
             [$term, $definition] = [trim($m[1]), trim($m[3])];
         } else {
+            return null;
+        }
+        if (in_array(mb_strtolower(rtrim($term, '.')), self::NOT_A_LABEL, true)) {
             return null;
         }
         $definition = mb_strtoupper(mb_substr($definition, 0, 1)).mb_substr($definition, 1);

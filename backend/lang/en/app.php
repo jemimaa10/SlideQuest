@@ -56,6 +56,7 @@ return [
         'or' => 'or',
         'google_cancelled' => 'Google sign-in was cancelled.',
         'google_failed' => 'Could not sign in with Google. Try again, or use your username and password.',
+        'google_unverified' => 'Your Google account has not verified this email yet, so it cannot be used to log in here.',
     ],
 
     'dashboard' => [
@@ -238,6 +239,7 @@ return [
         'rotate' => 'Turn your phone sideways',
         'rotate_hint' => 'The game is played in landscape. Rotate your phone, or tap the button to play in full screen.',
         'controls_touch' => 'Tap the floor to walk, tap a computer or a person to use it (or the round Use button). The Map button is at the bottom left.',
+        'expired' => 'That game was left unfinished for too long. Start a new one.',
         'not_playable' => 'This deck has no questions to play yet.',
         'not_built' => 'The web version of the game is not built yet',
         'not_built_hint' => 'Run :cmd from the project folder, then reload this page.',

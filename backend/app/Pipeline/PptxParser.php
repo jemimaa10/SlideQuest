@@ -5,6 +5,7 @@ namespace App\Pipeline;
 use DOMDocument;
 use DOMElement;
 use DOMXPath;
+use Illuminate\Container\Container;
 use ZipArchive;
 
 /**
@@ -13,7 +14,12 @@ use ZipArchive;
  *
  * A .pptx is a zip of XML files; this reads them directly, so no Office
  * library is needed. Pictures are ignored, so slides that are only images
- * come out empty.
+ * come out empty. SmartArt text is read from its diagram part. Hidden
+ * slides are kept as empty entries, so the numbers of the other slides
+ * still match what students see in PowerPoint.
+ *
+ * A small upload can unzip to gigabytes, so every part is size-checked
+ * before it is read (limits in config/slidequest.php, "pptx").
  */
 class PptxParser
 {
@@ -22,16 +28,37 @@ class PptxParser
         'a' => 'http://schemas.openxmlformats.org/drawingml/2006/main',
         'r' => 'http://schemas.openxmlformats.org/officeDocument/2006/relationships',
         'rel' => 'http://schemas.openxmlformats.org/package/2006/relationships',
+        'dgm' => 'http://schemas.openxmlformats.org/drawingml/2006/diagram',
     ];
+
+    private const TOO_LARGE = 'This deck is too large to read.';
+
+    private int $maxPartBytes;
+
+    private int $maxTotalBytes;
+
+    private int $maxSlides;
+
+    /** Unzipped bytes read so far from the current file. */
+    private int $bytesRead = 0;
+
+    /** Leave a limit null to use the config value (or its default outside Laravel). */
+    public function __construct(?int $maxPartBytes = null, ?int $maxTotalBytes = null, ?int $maxSlides = null)
+    {
+        $this->maxPartBytes = $maxPartBytes ?? self::setting('max_part_bytes', 5 * 1024 * 1024);
+        $this->maxTotalBytes = $maxTotalBytes ?? self::setting('max_total_bytes', 50 * 1024 * 1024);
+        $this->maxSlides = $maxSlides ?? self::setting('max_slides', 300);
+    }
 
     /** Placeholders that hold slide furniture, not content. */
     private const SKIPPED_PLACEHOLDERS = ['sldNum', 'dt', 'ftr', 'hdr', 'sldImg'];
 
     /**
-     * @return array<int, array{number: int, title: string, lines: string[], notes: string}>
+     * @return array<int, array{number: int, title: string, lines: string[], notes: string, hidden?: bool}>
      */
     public function parse(string $path): array
     {
+        $this->bytesRead = 0;
         $zip = new ZipArchive();
         if ($zip->open($path) !== true) {
             throw new PipelineException('This file is not a readable .pptx. Old .ppt files need to be saved as .pptx first.');
@@ -42,19 +69,30 @@ class PptxParser
             if ($order === []) {
                 throw new PipelineException('No slides were found in this file.');
             }
+            if (count($order) > $this->maxSlides) {
+                throw new PipelineException("This deck has more than {$this->maxSlides} slides. Split it into smaller decks.");
+            }
 
             $slides = [];
             foreach ($order as $index => $slidePath) {
-                $xml = $zip->getFromName($slidePath);
+                $xml = $this->read($zip, $slidePath);
                 if ($xml === false) {
                     continue;
                 }
-                [$title, $lines] = $this->readSlide($xml);
+                $xpath = $this->xpath($xml);
+                if ($this->isHidden($xpath)) {
+                    // keep the slot empty: PowerPoint still counts hidden slides, and
+                    // items are checked against the slide count (PackValidator)
+                    $slides[] = ['number' => $index + 1, 'title' => '', 'lines' => [], 'notes' => '', 'hidden' => true];
+                    continue;
+                }
+                $rels = $this->relationships($zip, dirname($slidePath).'/_rels/'.basename($slidePath).'.rels', dirname($slidePath).'/');
+                [$title, $lines] = $this->readSlide($xpath);
                 $slides[] = [
                     'number' => $index + 1,
                     'title' => $title,
-                    'lines' => $lines,
-                    'notes' => $this->readNotes($zip, $slidePath),
+                    'lines' => array_merge($lines, $this->readDiagrams($zip, $xpath, $rels)),
+                    'notes' => $this->readNotes($zip, $rels),
                 ];
             }
 
@@ -72,7 +110,7 @@ class PptxParser
      */
     private function slideOrder(ZipArchive $zip): array
     {
-        $presentation = $zip->getFromName('ppt/presentation.xml');
+        $presentation = $this->read($zip, 'ppt/presentation.xml');
         $rels = $this->relationships($zip, 'ppt/_rels/presentation.xml.rels', 'ppt/');
         if ($presentation !== false && $rels !== []) {
             $xpath = $this->xpath($presentation);
@@ -100,12 +138,17 @@ class PptxParser
         return array_values($numbered);
     }
 
+    /** A slide hidden in PowerPoint has show="0" on its root element. */
+    private function isHidden(DOMXPath $xpath): bool
+    {
+        return in_array($xpath->document->documentElement->getAttribute('show'), ['0', 'false'], true);
+    }
+
     /**
      * @return array{0: string, 1: string[]}
      */
-    private function readSlide(string $xml): array
+    private function readSlide(DOMXPath $xpath): array
     {
-        $xpath = $this->xpath($xml);
         $title = '';
         $lines = [];
 
@@ -149,15 +192,54 @@ class PptxParser
         return [$title, $lines];
     }
 
-    private function readNotes(ZipArchive $zip, string $slidePath): string
+    /**
+     * SmartArt text, one line per point, in the order the diagrams appear on
+     * the slide. The text is not in the slide itself but in a diagram data
+     * part the slide links to (graphicFrame > dgm:relIds r:dm="rIdN").
+     *
+     * @param  array<string, array{type: string, target: string}>  $rels
+     * @return string[]
+     */
+    private function readDiagrams(ZipArchive $zip, DOMXPath $slide, array $rels): array
     {
-        $relsPath = dirname($slidePath).'/_rels/'.basename($slidePath).'.rels';
-        $rels = $this->relationships($zip, $relsPath, dirname($slidePath).'/');
+        $lines = [];
+        foreach ($slide->query('//dgm:relIds') as $relIds) {
+            $rel = $rels[$relIds->getAttributeNS(self::NS['r'], 'dm')] ?? null;
+            if ($rel === null || ! str_ends_with($rel['type'], '/diagramData')) {
+                continue;
+            }
+            $xml = $this->read($zip, $rel['target']);
+            if ($xml === false) {
+                continue;
+            }
+            $xpath = $this->xpath($xml);
+            // connector points (parTrans, sibTrans) and the root (doc) normally
+            // have no text, so skipping empty points drops them
+            foreach ($xpath->query('//dgm:ptLst/dgm:pt') as $point) {
+                $parts = [];
+                foreach ($xpath->query('./dgm:t/a:p', $point) as $paragraph) {
+                    $text = $this->paragraphText($xpath, $paragraph);
+                    if ($text !== '') {
+                        $parts[] = $text;
+                    }
+                }
+                if ($parts !== []) {
+                    $lines[] = implode(' ', $parts);
+                }
+            }
+        }
+
+        return $lines;
+    }
+
+    /** @param  array<string, array{type: string, target: string}>  $rels */
+    private function readNotes(ZipArchive $zip, array $rels): string
+    {
         foreach ($rels as $rel) {
             if (! str_ends_with($rel['type'], '/notesSlide')) {
                 continue;
             }
-            $xml = $zip->getFromName($rel['target']);
+            $xml = $this->read($zip, $rel['target']);
             if ($xml === false) {
                 return '';
             }
@@ -209,7 +291,7 @@ class PptxParser
      */
     private function relationships(ZipArchive $zip, string $relsPath, string $baseDir): array
     {
-        $xml = $zip->getFromName($relsPath);
+        $xml = $this->read($zip, $relsPath);
         if ($xml === false) {
             return [];
         }
@@ -239,6 +321,41 @@ class PptxParser
         }
 
         return implode('/', $parts);
+    }
+
+    /**
+     * A part's unzipped content, or false when the zip has no such part.
+     * The size from the zip directory is checked first, so a part that
+     * would unzip to gigabytes is refused before it is loaded.
+     */
+    private function read(ZipArchive $zip, string $name): string|false
+    {
+        $stat = $zip->statName($name);
+        if ($stat === false) {
+            return false;
+        }
+        $size = (int) $stat['size'];
+        $this->bytesRead += $size;
+        if ($size > $this->maxPartBytes || $this->bytesRead > $this->maxTotalBytes) {
+            throw new PipelineException(self::TOO_LARGE);
+        }
+        if ($size === 0) {
+            return '';
+        }
+
+        // read at most the checked size, in case the zip lies about it
+        return $zip->getFromName($name, $size);
+    }
+
+    /**
+     * A limit from config/slidequest.php ("pptx"). Plain unit tests run
+     * without Laravel, so fall back to the default when there is no config.
+     */
+    private static function setting(string $key, int $default): int
+    {
+        $app = Container::getInstance();
+
+        return $app->bound('config') ? (int) $app->make('config')->get("slidequest.pptx.{$key}", $default) : $default;
     }
 
     private function xpath(string $xml): DOMXPath

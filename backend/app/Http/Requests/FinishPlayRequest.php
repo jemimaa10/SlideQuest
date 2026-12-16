@@ -21,8 +21,9 @@ class FinishPlayRequest extends FormRequest
             'results' => ['present', 'array', 'max:50'],
             'results.*.room' => ['required', 'string', 'max:60'],
             'results.*.mode' => ['required', 'string', 'in:'.implode(',', \App\Models\Play::MODES)],
-            'results.*.correct' => ['required', 'integer', 'min:0'],
-            'results.*.total' => ['required', 'integer', 'min:0'],
+            // one computer never has anywhere near 1000 questions; a row can't score more than it asked
+            'results.*.correct' => ['required', 'integer', 'min:0', 'max:1000', 'lte:results.*.total'],
+            'results.*.total' => ['required', 'integer', 'min:0', 'max:1000'],
             'results.*.missed' => ['sometimes', 'array', 'max:100'],
             'results.*.missed.*.text' => ['nullable', 'string', 'max:300'],
             'results.*.missed.*.slide' => ['nullable', 'integer', 'min:0'],

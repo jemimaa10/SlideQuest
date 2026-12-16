@@ -112,8 +112,12 @@ class DeckController extends Controller
         if ($limit > 0 && RateLimiter::tooManyAttempts($key, $limit)) {
             return back()->withErrors(['deck' => __('app.decks.regenerate_limit', ['minutes' => ceil(RateLimiter::availableIn($key) / 60)])]);
         }
+        // check and claim in one query, so two clicks at once queue one job, not two
+        $claimed = Deck::whereKey($deck->id)
+            ->whereNotIn('status', [Deck::QUEUED, Deck::PROCESSING])
+            ->update(['status' => Deck::QUEUED, 'error' => null, 'updated_at' => now()]);
+        abort_if($claimed === 0, 409, __('app.decks.already_working'));
         RateLimiter::hit($key, 3600);
-        $deck->update(['status' => Deck::QUEUED, 'error' => null]);
         ProcessDeck::dispatch($deck->id);
 
         return redirect()->route('decks.show', $deck);

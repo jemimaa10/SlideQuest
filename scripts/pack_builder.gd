@@ -60,21 +60,23 @@ static func mode_data(pack: Dictionary, mode: String, used := {}) -> Dictionary:
 			sequences = _fresh_first(sequences, used, func(q): return "seq:" + q.title).slice(0, 2)
 			return {"sequences": sequences, "keys": sequences.map(func(q): return "seq:" + q.title)}
 		"sort":
-			var bins := []
-			var cards := []
+			# one category per round: bins from two unrelated categories (Stack/Queue
+			# next to TCP/UDP) make no sense together. Take the one with most cards
+			# not sorted yet.
+			var best := {}
+			var best_fresh := -1
 			for category in items_of(pack, "category"):
-				var groups: Dictionary = category.get("groups", {})
-				for bin in groups:
-					if not bin in bins:
-						if bins.size() >= MAX_BINS:
-							continue
-						bins.append(bin)
-					for text in groups[bin]:
-						cards.append({"text": str(text), "bin": str(bin), "slide": int(category.get("slide", 0))})
-			if bins.size() < 2 or cards.size() < 4:
+				var one := sort_round(category)
+				if one.is_empty():
+					continue
+				var fresh: int = one.items.filter(func(c): return not used.has("card:" + c.text)).size()
+				if fresh > best_fresh:
+					best_fresh = fresh
+					best = one
+			if best.is_empty():
 				return {}
-			cards = _fresh_first(cards, used, func(c): return "card:" + c.text).slice(0, SORT_CARDS)
-			return {"bins": bins, "items": cards, "keys": cards.map(func(c): return "card:" + c.text)}
+			var cards: Array = _fresh_first(best.items, used, func(c): return "card:" + c.text).slice(0, SORT_CARDS)
+			return {"bins": best.bins, "items": cards, "keys": cards.map(func(c): return "card:" + c.text)}
 		"mcq":
 			# both kinds of question: definitions asked the other way round, and the deck's own
 			var questions := _fresh_first(definition_questions(pack) + mcq_questions(pack), used, func(q): return q.key)
@@ -127,6 +129,25 @@ static func _fresh_first(items: Array, used: Dictionary, key_of: Callable) -> Ar
 	fresh.shuffle()
 	seen.shuffle()
 	return fresh + seen
+
+
+## One Sort It Out round from a single category item: {bins, items}, or {} when it
+## has too little. Older packs may have more groups than the game has bins: the
+## largest MAX_BINS are kept, in their original order.
+static func sort_round(category: Dictionary) -> Dictionary:
+	var groups: Dictionary = category.get("groups", {})
+	var names: Array = groups.keys()
+	var largest := names.duplicate()
+	largest.sort_custom(func(a, b): return groups[a].size() > groups[b].size())
+	largest = largest.slice(0, MAX_BINS)
+	var bins := names.filter(func(n): return n in largest).map(func(n): return str(n))
+	var cards := []
+	for bin in bins:
+		for text in groups[bin]:
+			cards.append({"text": str(text), "bin": bin, "slide": int(category.get("slide", 0))})
+	if bins.size() < 2 or cards.size() < 4:
+		return {}
+	return {"bins": bins, "items": cards}
 
 
 ## Definitions asked the other way round: show the definition, pick the term.

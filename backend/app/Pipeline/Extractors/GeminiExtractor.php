@@ -21,6 +21,13 @@ use Throwable;
  *   - thinking is switched off (thinkingBudget 0) for models that allow it
  *   - a chunk that gets "busy" (503), "too many requests" (429) or no connection is
  *     sent again after a growing pause; after two tries it goes to the fallback model
+ *   - a 429 that names a wait (retryDelay) is waited out, up to MAX_RETRY_DELAY_MS;
+ *     a 429 for a used-up daily quota is not waited out: the chunk goes straight to the
+ *     fallback model (its quota is separate), or fails when there is none
+ *   - retries stop once the next round could run past TIME_BUDGET_S, so the
+ *     queue job (600 s timeout) always ends in time to save its result
+ *   - an answer that is cut off or not JSON is asked once more, on the fallback
+ *     model when there is one
  *   - a chunk that still fails does not sink the others: extractMany returns its error
  */
 class GeminiExtractor implements Extractor
@@ -30,6 +37,28 @@ class GeminiExtractor implements Extractor
 
     /** Rounds sent to the main model before the fallback model takes over. */
     private const MAIN_MODEL_ROUNDS = 2;
+
+    /** Longest wait taken when a 429 asks for one. */
+    public const MAX_RETRY_DELAY_MS = 30000;
+
+    /** Room for the answer; without a limit a long answer may be cut off anyway, but later. */
+    private const MAX_OUTPUT_TOKENS = 8192;
+
+    /**
+     * Seconds all rounds together may take. Below ProcessDeck's 600 s timeout,
+     * with room for parsing and saving, so a slow Gemini fails the deck
+     * cleanly instead of the job being killed mid-way.
+     */
+    public const TIME_BUDGET_S = 420;
+
+    /** Exception code for a failure worth one more try (cut off answer, bad JSON). */
+    private const TRY_AGAIN_ONCE = 1;
+
+    /** Chunks that must go to the fallback model next (bad answer, main model's daily quota gone). */
+    private array $badAnswer = [];
+
+    /** Longest wait a 429 asked for in the last round, in milliseconds. */
+    private int $retryDelayMs = 0;
 
     /** Models that refused the thinking setting: it is left out for them from then on. */
     private array $noThinking = [];
@@ -76,21 +105,32 @@ class GeminiExtractor implements Extractor
         $pending = array_keys($chunks);
         $rounds = count(self::BACKOFF_MS) + 1;
 
+        $this->badAnswer = [];
+        $started = microtime(true);
+
         for ($round = 0; $round < $rounds && $pending !== []; $round++) {
             if ($round > 0) {
-                Sleep::for(self::BACKOFF_MS[$round - 1])->milliseconds();
+                $waitMs = max(self::BACKOFF_MS[$round - 1], $this->retryDelayMs);
+                // one more round = the wait plus at least one request that may run to the timeout
+                $elapsed = microtime(true) - $started;
+                if ($elapsed + $waitMs / 1000 + $this->timeout > self::TIME_BUDGET_S) {
+                    break; // the chunks still pending keep their last error
+                }
+                Sleep::for($waitMs)->milliseconds();
             }
-            $model = $round < self::MAIN_MODEL_ROUNDS || ! $this->fallbackModel ? $this->model : $this->fallbackModel;
-            if ($model !== $this->model) {
-                $this->usedFallback = true;
-            }
+            $this->retryDelayMs = 0;
             $again = [];
-            foreach (array_chunk($pending, max(1, $this->concurrency)) as $batch) {
-                foreach ($this->send($model, $batch, $chunks) as $index => $outcome) {
-                    [$result, $retry] = $outcome;
-                    $results[$index] = $result;
-                    if ($retry) {
-                        $again[] = $index;
+            foreach ($this->byModel($pending, $round) as $model => $indexes) {
+                if ($model !== $this->model) {
+                    $this->usedFallback = true;
+                }
+                foreach (array_chunk($indexes, max(1, $this->concurrency)) as $batch) {
+                    foreach ($this->send($model, $batch, $chunks) as $index => $outcome) {
+                        [$result, $retry] = $outcome;
+                        $results[$index] = $result;
+                        if ($retry) {
+                            $again[] = $index;
+                        }
                     }
                 }
             }
@@ -99,6 +139,23 @@ class GeminiExtractor implements Extractor
         ksort($results);
 
         return $results;
+    }
+
+    /**
+     * Which model each pending chunk goes to this round: the main model for the
+     * first rounds, the fallback after that, or at once after a bad answer.
+     *
+     * @return array<string, int[]> model -> chunk indexes
+     */
+    private function byModel(array $pending, int $round): array
+    {
+        $groups = [];
+        foreach ($pending as $index) {
+            $fallback = $this->fallbackModel && ($round >= self::MAIN_MODEL_ROUNDS || isset($this->badAnswer[$index]));
+            $groups[$fallback ? $this->fallbackModel : $this->model][] = $index;
+        }
+
+        return $groups;
     }
 
     /**
@@ -135,7 +192,17 @@ class GeminiExtractor implements Extractor
                     continue;
                 }
             }
+            if ($response->status() === 429 && $this->dailyQuotaUsedUp($response)) {
+                // waiting won't help, but the fallback model has a quota of its own
+                $toFallback = $this->fallbackModel && $model !== $this->fallbackModel;
+                if ($toFallback) {
+                    $this->badAnswer[$index] = true;
+                }
+                $outcomes[$index] = [PipelineException::busy($this->errorMessage($response)), $toFallback];
+                continue;
+            }
             if ($response->status() === 429 || $response->status() >= 500) {
+                $this->retryDelayMs = max($this->retryDelayMs, $this->retryDelay($response));
                 $outcomes[$index] = [PipelineException::busy($this->errorMessage($response)), true];
                 continue;
             }
@@ -146,7 +213,10 @@ class GeminiExtractor implements Extractor
             try {
                 $outcomes[$index] = [$this->parse($response), false];
             } catch (PipelineException $e) {
-                $outcomes[$index] = [$e, false];
+                // a cut off or garbled answer may come out fine on a second try
+                $retry = $e->getCode() === self::TRY_AGAIN_ONCE && ! isset($this->badAnswer[$index]);
+                $this->badAnswer[$index] = true;
+                $outcomes[$index] = [$e, $retry];
             }
         }
 
@@ -162,6 +232,12 @@ class GeminiExtractor implements Extractor
         ];
         if ($this->thinkingBudget !== null && empty($this->noThinking[$model])) {
             $config['thinkingConfig'] = ['thinkingBudget' => $this->thinkingBudget];
+            // thinking tokens count against the limit, so add the budget on top.
+            // When the model decides (no budget, -1, or it refused the setting)
+            // there is no safe limit to set.
+            if ($this->thinkingBudget >= 0) {
+                $config['maxOutputTokens'] = self::MAX_OUTPUT_TOKENS + $this->thinkingBudget;
+            }
         }
 
         return [
@@ -181,16 +257,42 @@ class GeminiExtractor implements Extractor
     {
         $text = $response->json('candidates.0.content.parts.0.text');
         if (! is_string($text)) {
-            $reason = $response->json('promptFeedback.blockReason') ?? $response->json('candidates.0.finishReason') ?? 'no answer';
-            throw new PipelineException("Gemini returned no items ({$reason}).");
+            $blocked = $response->json('promptFeedback.blockReason');
+            $reason = $blocked ?? $response->json('candidates.0.finishReason') ?? 'no answer';
+            // a blocked prompt stays blocked; a cut off or recited answer may not
+            $code = ! $blocked && in_array($reason, ['MAX_TOKENS', 'RECITATION', 'OTHER'], true) ? self::TRY_AGAIN_ONCE : 0;
+            throw new PipelineException("Gemini returned no items ({$reason}).", $code);
         }
 
         $data = json_decode($text, true);
         if (! is_array($data)) {
-            throw new PipelineException('Gemini returned something that is not JSON.');
+            throw new PipelineException('Gemini returned something that is not JSON.', self::TRY_AGAIN_ONCE);
         }
 
         return self::toItems($data);
+    }
+
+    /**
+     * The wait a 429 asks for (RetryInfo "retryDelay": "37s"), in milliseconds,
+     * capped so one chunk can't stall the whole deck. 0 when it names none.
+     */
+    private function retryDelay(Response $response): int
+    {
+        foreach ((array) $response->json('error.details', []) as $detail) {
+            if (is_array($detail) && preg_match('/^(\d+(?:\.\d+)?)s$/', (string) ($detail['retryDelay'] ?? ''), $m)) {
+                return min(self::MAX_RETRY_DELAY_MS, (int) round((float) $m[1] * 1000));
+            }
+        }
+
+        return 0;
+    }
+
+    /** True when a 429 is about the quota per day, which no short wait will fix. */
+    private function dailyQuotaUsedUp(Response $response): bool
+    {
+        $error = json_encode($response->json('error') ?? []);
+
+        return (bool) preg_match('/per ?day|daily/i', (string) $error);
     }
 
     private function connectionMessage(mixed $error): string
@@ -244,7 +346,7 @@ class GeminiExtractor implements Extractor
                 'definitions' => $list(['term' => $string, 'definition' => $string, 'slide' => $slide], ['term', 'definition', 'slide']),
                 'sequences' => $list([
                     'title' => $string,
-                    'steps' => ['type' => 'ARRAY', 'items' => $string],
+                    'steps' => ['type' => 'ARRAY', 'items' => $string, 'minItems' => 3, 'maxItems' => 8],
                     'slide' => $slide,
                 ], ['title', 'steps', 'slide']),
                 'categories' => $list([
@@ -255,13 +357,16 @@ class GeminiExtractor implements Extractor
                             'properties' => ['name' => $string, 'items' => ['type' => 'ARRAY', 'items' => $string]],
                             'required' => ['name', 'items'],
                         ],
+                        // the sort game has room for 3 bins
+                        'minItems' => 2,
+                        'maxItems' => 3,
                     ],
                     'slide' => $slide,
                 ], ['groups', 'slide']),
                 'questions' => $list([
                     'question' => $string,
                     'answer' => $string,
-                    'distractors' => ['type' => 'ARRAY', 'items' => $string],
+                    'distractors' => ['type' => 'ARRAY', 'items' => $string, 'minItems' => 3, 'maxItems' => 3],
                     'slide' => $slide,
                 ], ['question', 'answer', 'distractors', 'slide']),
             ],
@@ -281,6 +386,7 @@ Every item needs the number of the [Slide N] it comes from.
 
 Return:
 - definitions: key terms and a short definition (one sentence, under 25 words) taken from the slides.
+  The definition must not contain the term itself or its abbreviation (the player has to guess the term).
 - sequences: processes or ordered steps the slides list (algorithm steps, phases, layers), 3 to 8 steps each, in the correct order.
 - categories: content that sorts items into 2 or 3 groups (types of X, X vs Y). Each item belongs to exactly one group.
 - questions: multiple-choice questions about facts on the slides. The answer must be stated on the slides.
@@ -304,6 +410,7 @@ PROMPT;
             $status === 400 && str_contains(strtolower($detail), 'api key') => ' Check GEMINI_API_KEY in backend/.env.',
             $status === 403 => ' Check GEMINI_API_KEY in backend/.env.',
             $status === 404 => ' Check GEMINI_MODEL in backend/.env.',
+            $status === 429 && $this->dailyQuotaUsedUp($response) => ' The daily free quota is used up; try again tomorrow or use another key.',
             $status === 429 => ' The free quota may be used up; wait a bit and retry.',
             $status === 503 => ' Gemini is busy right now; try again in a moment.',
             default => '',

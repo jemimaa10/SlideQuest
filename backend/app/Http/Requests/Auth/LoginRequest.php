@@ -38,6 +38,7 @@ class LoginRequest extends FormRequest
         $column = $this->loginColumn();
         $value = trim((string) $this->input('login'));
 
-        return [$column => $column === 'email' ? mb_strtolower($value) : $value, 'password' => (string) $this->input('password')];
+        // usernames and emails are both saved lowercased, and SQLite's = is case-sensitive
+        return [$column => mb_strtolower($value), 'password' => (string) $this->input('password')];
     }
 }

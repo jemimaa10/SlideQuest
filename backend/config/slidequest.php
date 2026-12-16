@@ -45,6 +45,14 @@ return [
     // (the score comes from the browser, so it gets a few sanity checks).
     'min_play_seconds' => (int) env('SLIDEQUEST_MIN_PLAY_SECONDS', 45),
 
+    // Limits when reading a .pptx. A small upload can unzip to gigabytes,
+    // so decks past these are refused with "This deck is too large to read".
+    'pptx' => [
+        'max_part_bytes' => (int) env('PPTX_MAX_PART_BYTES', 5 * 1024 * 1024),   // one slide, notes or diagram file
+        'max_total_bytes' => (int) env('PPTX_MAX_TOTAL_BYTES', 50 * 1024 * 1024), // everything read from one deck
+        'max_slides' => (int) env('PPTX_MAX_SLIDES', 300),
+    ],
+
     // Upload limit in kilobytes.
     'max_upload_kb' => 40960, // keep at or below PHP's upload_max_filesize (40M in XAMPP)
 ];

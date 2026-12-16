@@ -14,10 +14,13 @@ use Illuminate\Http\JsonResponse;
  */
 class PlayApiController extends Controller
 {
+    private const EXPIRED = 'This game is too old. Start a new one from the deck.';
+
     /** The game pack to play, in the format of the game's data/sample_pack.json. */
     public function show(Play $play): JsonResponse
     {
         abort_if($play->isFinished(), 410, 'This game is already finished.');
+        abort_if($play->isExpired(), 410, self::EXPIRED);
         $pack = $play->deck->pack ?? [];
         $items = $pack['items'] ?? [];
         if ($play->practice && ! empty($play->focus_slides)) {
@@ -60,7 +63,9 @@ class PlayApiController extends Controller
     public function progress(SaveProgressRequest $request, Play $play): JsonResponse
     {
         abort_if($play->isFinished(), 409, 'This game is already finished.');
-        $play->update(['progress' => $request->safe()->only(['done', 'results', 'used', 'modes', 'cell'])]);
+        abort_if($play->isExpired(Play::FINISH_GRACE_HOURS), 410, self::EXPIRED);
+        // touch() saves even when nothing changed: every save starts SAVED_OPEN_DAYS over
+        $play->fill(['progress' => $request->safe()->only(['done', 'results', 'used', 'modes', 'cell'])])->touch();
 
         return response()->json(['saved' => true]);
     }
@@ -68,7 +73,13 @@ class PlayApiController extends Controller
     public function finish(FinishPlayRequest $request, Play $play): JsonResponse
     {
         abort_if($play->isFinished(), 409, 'This game is already finished.');
-        $play->finish((int) $request->input('correct'), (int) $request->input('total'), $request->input('results', []));
+        // a game that loaded in time may take a while to play: give it extra time to save
+        abort_if($play->isExpired(Play::FINISH_GRACE_HOURS), 410, self::EXPIRED);
+
+        // only the validated keys of each row are kept; finish() is false when
+        // another request finished the play in the meantime
+        $saved = $play->finish((int) $request->validated('correct'), (int) $request->validated('total'), $request->validated('results', []));
+        abort_unless($saved, 409, 'This game is already finished.');
 
         return response()->json([
             'stars' => $play->stars,
