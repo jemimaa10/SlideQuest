@@ -4,6 +4,7 @@ extends SceneTree
 ##
 ## Run from the project folder:
 ##   C:\Godot\Godot_v4.8-stable_win64_console.exe --headless --path . -s res://tools/selftest.gd
+## Add `-- --map=science_lab` to test another map.
 
 const RESULT_TIMEOUT := 20.0
 
@@ -60,8 +61,8 @@ func _run() -> void:
 	if main.end_layer == null:
 		_fail("end screen did not show")
 	print("NPCs: %d, students walking: %d, computers: %d" % [main.npcs.size(), main.crowd.walkers.size(), cells.size() - 1])
-	if main.crowd.walkers.size() < 10:
-		_fail("only %d students walking" % main.crowd.walkers.size())
+	if main.crowd.walkers.size() < main.map.get("walkers", []).size():
+		_fail("only %d of the map's %d students walking" % [main.crowd.walkers.size(), main.map.get("walkers", []).size()])
 	var moved := 0
 	for walker in main.crowd.walkers:
 		if walker.steps > 0:

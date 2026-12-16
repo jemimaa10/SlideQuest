@@ -141,7 +141,7 @@ return [
         'play' => 'Main',
         'play_now' => 'Mainkan materi ini',
         'playing' => 'Bermain :title',
-        'how' => 'Selesaikan semua komputer di gedung, lalu kalahkan boss di Exam Hall. Hasilnya tersimpan di riwayat.',
+        'how' => 'Selesaikan semua komputer di gedung, lalu kalahkan boss di ruangan yang terkunci. Hasilnya tersimpan di riwayat.',
         'controls' => 'WASD atau panah untuk jalan, E atau Spasi untuk memakai komputer, M untuk peta. Klik game dulu supaya keyboard terbaca.',
         'see_result' => 'Lihat hasil',
         'not_playable' => 'Materi ini belum punya soal untuk dimainkan.',
@@ -161,6 +161,7 @@ return [
         'stars' => ':count dari 3 bintang',
         'played_on' => 'Dimainkan :date',
         'play_again' => 'Main lagi',
+        'other_map' => 'Map lain',
         'open_deck' => 'Buka materi',
         'no_details' => 'Tidak ada rincian per komputer untuk game ini.',
         'per_computer' => 'Per komputer',
@@ -169,6 +170,24 @@ return [
         'delete' => 'Hapus dari riwayat',
         'confirm_delete' => 'Hapus game ini dari riwayat?',
         'deleted' => 'Dihapus dari riwayat.',
+    ],
+
+    'maps' => [
+        'title' => 'Pilih map',
+        'intro' => 'Mau main ":title" di mana? Soalnya sama, gedungnya yang berbeda.',
+        'map' => 'map',
+        'start' => 'Mulai main',
+        'back' => 'Kembali ke materi',
+        'cs_building' => [
+            'name' => 'Gedung Ilmu Komputer',
+            'description' => 'Kampus tiga lantai dengan perpustakaan, kafe, lab dan taman atap. Naik escalator untuk pindah lantai.',
+            'tags' => '3 lantai · 16 ruangan · escalator',
+        ],
+        'science_lab' => [
+            'name' => 'Stasiun Riset Orbit',
+            'description' => 'Lab luar angkasa yang padat peralatan: lab biologi dan kimia, ruang kontrol, ruang makan, dan boss di inti reaktor.',
+            'tags' => '1 lantai · 8 ruangan · banyak alat lab',
+        ],
     ],
 
     'profile' => [

@@ -141,7 +141,7 @@ return [
         'play' => 'Play',
         'play_now' => 'Play this deck',
         'playing' => 'Playing :title',
-        'how' => 'Clear every computer in the building, then beat the boss in the Exam Hall. The result is saved to your history.',
+        'how' => 'Clear every computer in the building, then beat the boss in the locked room. The result is saved to your history.',
         'controls' => 'WASD or arrow keys to walk, E or Space to use a computer, M for the map. Click the game first so it gets the keyboard.',
         'see_result' => 'See the result',
         'not_playable' => 'This deck has no questions to play yet.',
@@ -161,6 +161,7 @@ return [
         'stars' => ':count of 3 stars',
         'played_on' => 'Played on :date',
         'play_again' => 'Play again',
+        'other_map' => 'Another map',
         'open_deck' => 'Open the deck',
         'no_details' => 'No per-computer details for this game.',
         'per_computer' => 'Per computer',
@@ -169,6 +170,24 @@ return [
         'delete' => 'Delete from history',
         'confirm_delete' => 'Delete this game from your history?',
         'deleted' => 'Removed from your history.',
+    ],
+
+    'maps' => [
+        'title' => 'Choose a map',
+        'intro' => 'Where do you want to play ":title"? The questions are the same; the building is different.',
+        'map' => 'map',
+        'start' => 'Start playing',
+        'back' => 'Back to the deck',
+        'cs_building' => [
+            'name' => 'Computer Science Building',
+            'description' => 'A three-storey campus with a library, cafe, labs and a roof garden. Ride the escalators between floors.',
+            'tags' => '3 floors · 16 rooms · escalators',
+        ],
+        'science_lab' => [
+            'name' => 'Orbital Research Station',
+            'description' => 'A compact space lab packed with equipment: bio and chem labs, a control room, a mess hall and a reactor core boss.',
+            'tags' => '1 floor · 8 rooms · lots of lab gear',
+        ],
     ],
 
     'profile' => [

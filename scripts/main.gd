@@ -22,7 +22,10 @@ const PACK_PATH := "res://data/sample_pack.json"
 const DEFAULT_API_URL := "http://127.0.0.1:8000"
 const CONFIG_PATH := "res://data/config.json"
 const HTTP_TIMEOUT := 5.0
-const MAP_PATH := "res://data/maps/cs_building.json"
+## Maps live in data/maps/<id>.json. Which one is played: `?map=<id>` in the page
+## address (the website adds it), or `-- --map=<id>` on desktop.
+const MAPS_DIR := "res://data/maps/"
+const DEFAULT_MAP := "cs_building"
 const TILES_INFO_PATH := "res://assets/tiles.json"
 ## Empty tiles around the minimap image, so the radar can look past the map edge.
 const MINIMAP_PAD := 24
@@ -64,6 +67,8 @@ const PROPS := {
 	"f": "sofa", "x": "rack", "l": "locker", "P": "printer", "b": "bin",
 	"C": "pc", "B": "boss",
 	"a": "round_table", "m": "espresso", "j": "planter", "Y": "parasol", "i": "kiosk",
+	"A": "labbench", "H": "fume_hood", "F": "sample_fridge", "G": "specimen_tank",
+	"N": "sleep_pod", "Q": "galley", "R": "holo_table", "U": "crates",
 }
 ## Escalator footprints: "^" carries you up (board at its south end), "V" down
 ## (board at its north end). Which floor each one reaches is in the map's "escalators".
@@ -76,7 +81,8 @@ const DOOR_CHAR := "D"
 const JOIN_GROUPS := {
 	"u": "desk", "k": "desk", "C": "desk", "B": "desk", "t": "table", "g": "bench",
 	"S": "shelf", "r": "counter", "m": "counter", "f": "sofa", "x": "rack", "j": "planter",
-	"M": "board", "E": "entrance", "L": "boss_door",
+	"M": "board", "E": "entrance", "L": "boss_door", "W": "window",
+	"A": "labbench", "Q": "galley",
 }
 ## Map characters for decorated wall faces.
 const WALL_DECOR := {
@@ -84,14 +90,15 @@ const WALL_DECOR := {
 	"O": "wall_poster", "E": "entrance", "L": "boss_door",
 }
 ## Decorations on a wall with no floor below it (the building's south side) are seen from above.
-const WALL_DECOR_SOUTH := {"W": "wall_window_s", "E": "entrance_s"}
+const WALL_DECOR_SOUTH := {"W": "wall_window_south", "E": "entrance_s"}
 ## Minimap colour per floor type (close to the floor art).
 const FLOOR_COLORS := {
 	"lobby": Color("#e7dccb"), "atrium": Color("#ddd5c7"), "library": Color("#b07b4c"),
 	"lab": Color("#d7b688"), "server": Color("#566070"), "classroom": Color("#c99a62"),
 	"lounge": Color("#b57d66"), "study": Color("#9db08c"), "exam": Color("#c8a273"),
 	"cafe": Color("#e3c9a8"), "gallery": Color("#d9d2c6"), "corridor": Color("#d8cfc0"),
-	"terrace": Color("#a87a52"),
+	"terrace": Color("#a87a52"), "cleanroom": Color("#dcecec"), "labtile": Color("#e7ecee"),
+	"deckmetal": Color("#8c98a2"), "quarters": Color("#c3ced4"), "core": Color("#1f4a55"),
 }
 const MINIMAP_VOID := Color("#1a1d26")
 const MINIMAP_ESCALATOR := Color("#7fd18b")
@@ -107,6 +114,10 @@ const MODE_NAMES := {
 const DIRS: Array[Vector2i] = [Vector2i.LEFT, Vector2i.RIGHT, Vector2i.UP, Vector2i.DOWN]
 
 var map := {}
+var map_id := DEFAULT_MAP
+## The map's art theme ("" = campus, "lab" = research station): a tile named
+## "<theme>/<name>" is used instead of "<name>" where the atlas has one.
+var theme := ""
 ## Every floor's rows side by side, LEVEL_GAP apart.
 var rows: Array = []
 ## [{"name": String, "short": String ("1F"), "rect": Rect2i in the combined grid}]
@@ -186,6 +197,7 @@ var map_layer: CanvasLayer
 var map_view: Control
 var minimap_image: Image
 var minimap_texture: ImageTexture
+var hud: CanvasLayer
 var room_label: Label
 var progress_label: Label
 var toast: Label
@@ -201,7 +213,9 @@ func _ready() -> void:
 	api_url = _load_api_url()
 	play_token = _load_play_token()
 	_load_tiles()
-	_load_map(MAP_PATH)
+	map_id = _load_map_id()
+	_load_map(MAPS_DIR + map_id + ".json")
+	theme = str(map.get("theme", ""))
 	sfx = Sfx.new()
 	add_child(sfx)
 	_build_world()
@@ -662,6 +676,10 @@ func _prop_tile(cell: Vector2i, base := "") -> String:
 		base = "desk_b"
 	if ch == "p" and _cell_hash(cell) % 2 == 1:
 		base = "plant_b"
+	if ch == "A" and posmod(cell.x, 3) == 1:
+		base = "labbench_b"
+	if ch == "Q" and posmod(cell.x, 2) == 1:
+		base = "galley_b"
 	var name := base + _join_suffix(cell)
 	if ch == "S":
 		name += "_%d" % posmod(cell.x * 2 + cell.y, 3)
@@ -693,7 +711,16 @@ func _room_at(cell: Vector2i) -> Dictionary:
 	return rooms[index] if index >= 0 else {}
 
 
+func _themed(tile_name: String) -> String:
+	if theme == "":
+		return tile_name
+	var shadow := tile_name.begins_with("~")
+	var key := ("~" if shadow else "") + theme + "/" + tile_name.trim_prefix("~")
+	return key if tile_index.has(key) else tile_name
+
+
 func _set_tile(layer: TileMapLayer, cell: Vector2i, tile_name: String) -> void:
+	tile_name = _themed(tile_name)
 	if not tile_index.has(tile_name):
 		push_warning("Missing tile: " + tile_name)
 		return
@@ -995,6 +1022,14 @@ func _on_station_finished(correct: int, total: int) -> void:
 		_show_end_screen()
 
 
+## Name of the room the boss waits in ("Exam Hall", "Reactor Core").
+func _boss_room() -> String:
+	for cell in stations:
+		if stations[cell].boss:
+			return str(stations[cell].room)
+	return "Exam Hall"
+
+
 func computers_left() -> int:
 	var left := 0
 	for cell in stations:
@@ -1019,7 +1054,7 @@ func _open_boss_door() -> void:
 			markers[cell].visible = true
 	fx.boss_door_opened()
 	sfx.play("door")
-	show_toast("All computers done! The Exam Hall is open. Go beat the boss.", 5.0)
+	show_toast("All computers done! The %s is open. Go beat the boss." % _boss_room(), 5.0)
 
 
 ## Dots for the radar and the map: computers to do, done, and the boss.
@@ -1080,7 +1115,7 @@ func _toggle_map() -> void:
 # ---------------------------------------------------------------- HUD and screens
 
 func _build_hud() -> void:
-	var hud := CanvasLayer.new()
+	hud = CanvasLayer.new()
 	hud.layer = 5
 	add_child(hud)
 
@@ -1191,7 +1226,7 @@ func _update_progress() -> void:
 	if stations.values().any(func(s): return s.boss and s.done):
 		progress_label.text = "Exam passed!"
 	elif left == 0:
-		progress_label.text = "Exam Hall open: beat the boss!"
+		progress_label.text = "%s open: beat the boss!" % _boss_room()
 	else:
 		progress_label.text = "Computers %d / %d" % [_computers_total() - left, _computers_total()]
 
@@ -1230,8 +1265,8 @@ func _build_title_screen() -> void:
 	var column: VBoxContainer = parts[1]
 	column.add_child(_screen_label("SlideQuest", 40, COLOR_ACCENT))
 	column.add_child(_screen_label(
-		"Find the %d computers in the %s (your radar shows them). Clear them all and the Exam Hall opens for the boss."
-		% [_computers_total(), map.get("name", "building")], 12, COLOR_DIM))
+		"Find the %d computers in the %s (your radar shows them). Clear them all and the %s opens for the boss."
+		% [_computers_total(), map.get("name", "building"), _boss_room()], 12, COLOR_DIM))
 	var deck_label := _screen_label("Slides: %s" % sample_pack.get("deck", ""), 13, Color.WHITE)
 	column.add_child(deck_label)
 	var server_label := _screen_label("", 11, COLOR_DIM)
@@ -1273,7 +1308,7 @@ func _start_game() -> void:
 		title_layer.queue_free()
 		title_layer = null
 	started = true
-	show_toast("Today's slides: %s. Talk to the receptionist, or follow the yellow dots on your radar." % pack.get("deck", ""), 5.0)
+	show_toast("Today's slides: %s. Talk to the people here, or follow the yellow dots on your radar." % pack.get("deck", ""), 5.0)
 
 
 ## GET a URL and parse the JSON body; null on any failure (server off, timeout, bad JSON).
@@ -1314,6 +1349,20 @@ func _load_api_url() -> String:
 		if config is Dictionary and str(config.get("api_url", "")) != "":
 			return str(config.api_url).trim_suffix("/")
 	return DEFAULT_API_URL
+
+
+## Which map to play: from the page address or the command line, if that map exists.
+func _load_map_id() -> String:
+	var id := ""
+	if OS.has_feature("web"):
+		var value = JavaScriptBridge.eval("new URLSearchParams(window.location.search).get('map') || ''", true)
+		id = str(value) if value != null else ""
+	for arg in OS.get_cmdline_user_args():
+		if arg.begins_with("--map="):
+			id = arg.trim_prefix("--map=")
+	if id == "" or not id.is_valid_filename() or not FileAccess.file_exists(MAPS_DIR + id + ".json"):
+		return DEFAULT_MAP
+	return id
 
 
 func _load_play_token() -> String:
@@ -1399,6 +1448,7 @@ func _show_end_screen() -> void:
 ##   --shot-mode=<mode>     open the first computer with that mode (term_match, order_up, sort, mcq, boss)
 ##   --shot-result          play Term Match with one mistake and show its result screen
 ##   --shot-ride            ride the first escalator up
+##   --shot-clean           no HUD or messages (for preview pictures)
 ##   --shot-map             open the full map
 ##   --shot-toast           show the receptionist's line
 ##   --shot-end             the end screen
@@ -1425,6 +1475,12 @@ func _maybe_capture() -> void:
 	if not "--shot-title" in args:
 		_start_game()
 	await get_tree().create_timer(0.8).timeout
+	if "--shot-clean" in args:
+		hud.visible = false
+		if toast_tween:
+			toast_tween.kill()
+		toast.modulate.a = 0.0
+		await get_tree().create_timer(0.1).timeout
 	if mode != "":
 		for cell in stations:
 			if stations[cell].mode == mode:

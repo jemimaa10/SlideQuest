@@ -28,6 +28,7 @@ Route::middleware('auth')->group(function () {
     Route::resource('decks', DeckController::class)->except(['edit'])->middleware('owner:deck');
     Route::middleware('owner:deck')->group(function () {
         Route::post('/decks/{deck}/retry', [DeckController::class, 'retry'])->name('decks.retry');
+        Route::get('/decks/{deck}/play', [PlayController::class, 'create'])->name('plays.create');
         Route::post('/decks/{deck}/play', [PlayController::class, 'store'])->name('plays.store');
     });
 

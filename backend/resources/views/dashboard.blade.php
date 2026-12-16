@@ -28,10 +28,7 @@
                         <div class="small muted">{{ $deck->created_at->diffForHumans() }}</div>
                     </div>
                     @if ($deck->isPlayable())
-                        <form method="post" action="{{ route('plays.store', $deck) }}">
-                            @csrf
-                            <button class="button button-small button-play">▶ {{ __('app.play.play') }}</button>
-                        </form>
+                        <a class="button button-small button-play" href="{{ route('plays.create', $deck) }}">▶ {{ __('app.play.play') }}</a>
                     @else
                         <x-status-badge :status="$deck->status" />
                     @endif

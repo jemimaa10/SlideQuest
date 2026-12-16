@@ -6,7 +6,6 @@ use App\Http\Requests\StoreDeckRequest;
 use App\Http\Requests\UpdateDeckRequest;
 use App\Jobs\ProcessDeck;
 use App\Models\Deck;
-use App\Models\Play;
 use App\Pipeline\DeckPipeline;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -86,7 +85,7 @@ class DeckController extends Controller
         ]);
 
         if ($play) {
-            return redirect()->route('plays.show', $deck->plays()->create(['user_id' => $request->user()->id, 'status' => Play::PLAYING]));
+            return redirect()->route('plays.create', $deck)->with('status', __('app.review.saved'));
         }
 
         return redirect()->route('decks.show', $deck)->with('status', __('app.review.saved'));

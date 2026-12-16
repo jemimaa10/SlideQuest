@@ -1,4 +1,6 @@
-"""Build data/maps/cs_building.json: a three-storey campus building.
+"""Build the game's maps in data/maps/:
+  cs_building.json   a three-storey campus building (escalators between floors)
+  science_lab.json   a one-floor research station, smaller and packed with lab gear
 
 Rooms are drawn as shapes (rectangles, octagons, cut corners, unions), walls go
 round them by themselves, and windows go on the outside walls. Then the map is
@@ -21,11 +23,12 @@ import sys
 from collections import deque
 from pathlib import Path
 
+# size of the floor being built; each map sets its own (see build())
 W, H = 46, 30
 ROOT = Path(__file__).resolve().parent.parent
-OUT = ROOT / "data" / "maps" / "cs_building.json"
+MAPS_DIR = ROOT / "data" / "maps"
 
-PROPS = set("ukCBtchgqSpvwrfxlPbamjYi")
+PROPS = set("ukCBtchgqSpvwrfxlPbamjYiAHFGNQRU")
 WALL_DECOR = set("WMTKOEL")
 BLOCKING = PROPS | set("n#") | WALL_DECOR | set(":^V")
 
@@ -378,9 +381,7 @@ def third_floor():
     return f
 
 
-LEVELS = [ground_floor(), second_floor(), third_floor()]
-
-ESCALATORS = [
+CAMPUS_ESCALATORS = [
     # the footprint's top-left cell, and where the ride ends on the other floor
     {"level": 0, "at": [20, 7], "to": [1, 23, 9]},
     {"level": 1, "at": [26, 6], "to": [0, 23, 11]},
@@ -388,7 +389,7 @@ ESCALATORS = [
     {"level": 2, "at": [16, 14], "to": [1, 21, 9]},
 ]
 
-NPCS = [
+CAMPUS_NPCS = [
     {"room": "Lobby", "sprite": 0, "name": "Receptionist",
      "line": "Welcome! Four computers are spread over three floors; take the escalators in the atrium. Then the Exam Hall on 3F opens. Press M for the map."},
     {"room": "Library", "sprite": 1, "name": "Librarian",
@@ -404,7 +405,7 @@ NPCS = [
 ]
 
 # students walking round: each starts in its room and wanders there and to the rooms next door
-WALKERS = [
+CAMPUS_WALKERS = [
     {"level": 0, "room": "Atrium", "name": "Andi"},
     {"level": 0, "room": "Atrium", "name": "Sari"},
     {"level": 0, "room": "Lobby", "name": "Budi"},
@@ -419,7 +420,7 @@ WALKERS = [
     {"level": 2, "room": "Roof Garden", "name": "Laras"},
 ]
 
-WALKER_LINES = [
+CAMPUS_WALKER_LINES = [
     "The escalators are in the atrium. Up to 2F, then up again to 3F.",
     "They say the Exam Hall only opens once all four computers are done.",
     "Press M for the map. Left and right show the other floors.",
@@ -434,7 +435,7 @@ WALKER_LINES = [
     "Have you seen my notes? I think I left them in the library.",
 ]
 
-RUGS = [
+CAMPUS_RUGS = [
     {"level": 0, "rect": [24, 21, 5, 5], "style": "teal"},
     {"level": 0, "rect": [32, 16, 9, 5], "style": "red"},
     {"level": 0, "rect": [34, 6, 6, 6], "style": "gold"},
@@ -517,7 +518,7 @@ def check():
     return problems
 
 
-def preview():
+def preview(stem):
     from PIL import Image, ImageDraw
     colors = {"#": (103, 95, 82), ".": (215, 200, 170), "D": (240, 225, 190), ":": (30, 34, 44), " ": (37, 42, 53),
               "^": (90, 200, 120), "V": (220, 90, 80), "v": (200, 60, 60), "C": (242, 193, 78), "B": (229, 83, 75), "n": (79, 143, 201),
@@ -536,30 +537,232 @@ def preview():
         folder = ROOT / "tools" / "previews"
         folder.mkdir(exist_ok=True)
         (folder / ".gdignore").touch()   # keep Godot from importing the pictures
-        img.save(folder / ("map_preview_%s.png" % level.short))
+        img.save(folder / ("%s_%s.png" % (stem, level.short)))
 
 
-def main():
+# ---------------------------------------------------------------- the research station (science lab)
+
+def lab_floor():
+    f = Level("Research Station", "ST")
+    f.room("Bio Lab", "cleanroom", cut(rect(1, 1, 14, 7), ("nw",), 2), mode="term_match", windows=False)
+    f.room("Reactor Core", "core", octagon(18, 1, 8, 7, 2), mode="boss", windows=False)
+    f.room("Control Room", "deckmetal", cut(rect(28, 1, 12, 7), ("ne",), 2), mode="mcq", windows=False)
+    f.room("Main Hall", "labtile", cut(rect(2, 9, 37, 4), ("nw", "sw", "ne", "se"), 1), windows=False)
+    f.room("Chem Lab", "cleanroom", cut(rect(1, 14, 11, 11), ("sw",), 3), mode="order_up", windows=False)
+    f.room("Mess Hall", "labtile", cut(rect(13, 14, 13, 11), ("sw", "se"), 2), windows=False)
+    f.room("Crew Quarters", "quarters", rect(27, 14, 7, 11), windows=False)
+    f.room("Storage", "deckmetal", cut(rect(35, 14, 5, 11), ("se",), 2), mode="sort", windows=False)
+    f.door(6, 8, 2)        # bio lab - hall
+    f.door(33, 8, 2)       # control room - hall
+    f.door(5, 13, 2)       # chem lab - hall
+    f.door(18, 13, 3)      # mess hall - hall
+    f.door(29, 13, 2)      # quarters - hall
+    f.door(36, 13, 2)      # storage - hall
+    f.door(12, 19, 1, 2)   # chem lab - mess hall
+    f.door(26, 18, 1, 2)   # mess hall - quarters
+    f.door(34, 20, 1, 2)   # quarters - storage
+    f.walls()
+    # panoramic windows onto space along the top, small ports along the bottom
+    f.put(4, 0, "WWWWW")
+    f.put(10, 0, "WWWW")
+    f.put(20, 0, "WWWW")
+    f.put(30, 0, "WWWWWW")
+    f.put(4, 25, "WWW")
+    f.put(16, 25, "WWWW")
+    f.put(28, 25, "WWW")
+    f.put(21, 8, "LL")
+    f.put(12, 8, "MM")
+    f.put(26, 8, "O")
+    f.put(16, 8, "K")
+    f.put(14, 13, "MM")
+    f.put(9, 13, "O")
+    f.put(23, 13, "K")
+    f.put(31, 13, "T")
+    # bio lab: hoods, specimen tanks and fridges on the wall, two benches, the computer
+    f.put(4, 1, "HH")
+    f.put(7, 1, "GGG")
+    f.put(11, 1, "FF")
+    f.put(14, 1, "p")
+    f.put(3, 3, "AAAA")
+    f.put(3, 4, "hhhh")
+    f.put(9, 3, "AAAA")
+    f.put(9, 4, "hhhh")
+    f.put(2, 6, "G")
+    f.put(6, 6, "R")
+    f.put(10, 6, "kCk")
+    f.put(14, 7, "b")
+    f.put(13, 4, "n")
+    # reactor core: the boss terminal between glowing tanks
+    f.put(20, 3, "kBk")
+    f.put(18, 4, "G")
+    f.put(25, 4, "G")
+    f.put(19, 6, "R")
+    f.put(24, 6, "R")
+    # control room: dual-screen workstations, servers
+    f.put(29, 1, "uuu")
+    f.put(29, 2, "hhh")
+    f.put(33, 1, "uuu")
+    f.put(33, 2, "hhh")
+    f.put(28, 4, "xx")
+    f.put(31, 4, "uuCu")
+    f.put(31, 5, "hhhh")
+    f.put(37, 4, "xx")
+    f.put(28, 7, "P")
+    f.put(39, 7, "w")
+    f.put(38, 6, "n")
+    # main hall
+    f.put(3, 9, "p")
+    f.put(10, 9, "i")
+    f.put(16, 9, "p")
+    f.put(26, 9, "p")
+    f.put(31, 9, "i")
+    f.put(37, 9, "p")
+    f.put(8, 12, "gg")
+    f.put(31, 12, "gg")
+    f.put(13, 11, "R")
+    f.put(20, 11, "@")
+    f.put(27, 10, "n")
+    # chem lab
+    f.put(2, 14, "HHH")
+    f.put(6, 14, "FF")
+    f.put(9, 14, "SS")
+    f.put(2, 16, "AAAA")
+    f.put(2, 17, "hhhh")
+    f.put(7, 16, "AAAA")
+    f.put(7, 17, "hhhh")
+    f.put(2, 19, "AAAA")
+    f.put(2, 20, "hhhh")
+    f.put(7, 19, "kCk")
+    f.put(5, 22, "GG")
+    f.put(9, 22, "UU")
+    f.put(10, 24, "b")
+    f.put(11, 21, "n")
+    # mess hall: galley along the wall, tables
+    f.put(14, 14, "QQQQQ")
+    f.put(19, 14, "F")
+    f.put(20, 14, "QQ")
+    f.put(23, 14, "v")
+    f.put(24, 14, "w")
+    f.put(17, 15, "n")
+    f.put(15, 17, "ttt")
+    f.put(15, 18, "hhh")
+    f.put(20, 17, "ttt")
+    f.put(20, 18, "hhh")
+    f.put(15, 21, "ttt")
+    f.put(15, 22, "hhh")
+    f.put(20, 21, "ttt")
+    f.put(20, 22, "hhh")
+    f.put(16, 24, "p")
+    f.put(22, 24, "p")
+    f.put(25, 16, "p")
+    # crew quarters: sleep pods, lockers, a sofa by the TV
+    f.put(27, 14, "N")
+    f.put(29, 14, "N")
+    f.put(31, 14, "N")
+    f.put(33, 14, "l")
+    f.put(28, 17, "fff")
+    f.put(29, 19, "c")
+    f.put(27, 22, "N")
+    f.put(29, 22, "N")
+    f.put(31, 22, "N")
+    f.put(33, 24, "S")
+    f.put(27, 24, "p")
+    f.put(32, 19, "n")
+    # storage: crates, a rack, the sorting terminal
+    f.put(35, 14, "UU")
+    f.put(38, 14, "UU")
+    f.put(35, 16, "U")
+    f.put(37, 18, "kC")
+    f.put(35, 20, "xx")
+    f.put(36, 22, "UU")
+    return f
+
+
+def science_lab():
+    return {
+        "file": "science_lab.json", "name": "Orbital Research Station", "size": (41, 26),
+        "theme": "lab",
+        "lighting": {"ambient": "#7d8a96", "lamp": "#d6f4ff", "lamp_energy": 0.42, "windows": "space"},
+        "levels": lambda: [lab_floor()],
+        "npcs": [
+            {"room": "Main Hall", "sprite": 0, "name": "Station Guide",
+             "line": "Welcome aboard! Four lab computers hold today's slides. Clear them and the Reactor Core opens. Press M for the map."},
+            {"room": "Bio Lab", "sprite": 5, "name": "Dr. Rahma",
+             "line": "My terminal matches terms with their meanings. Read the definition first."},
+            {"room": "Chem Lab", "sprite": 1, "name": "Lab Assistant",
+             "line": "Mind the fume hoods. The computer here wants the steps in the right order."},
+            {"room": "Control Room", "sprite": 3, "name": "Engineer",
+             "line": "The quiz terminal is between the servers. Don't touch the red buttons."},
+            {"room": "Mess Hall", "sprite": 4, "name": "Chef",
+             "line": "Space noodles again today. Eat up, the reactor boss is tough."},
+            {"room": "Crew Quarters", "sprite": 2, "name": "Intern",
+             "line": "I sleep in pod three. Storage has a computer that sorts things into bins."},
+        ],
+        "walkers": [
+            {"level": 0, "room": "Main Hall", "name": "Arka"},
+            {"level": 0, "room": "Main Hall", "name": "Nova"},
+            {"level": 0, "room": "Bio Lab", "name": "Sinta"},
+            {"level": 0, "room": "Mess Hall", "name": "Bayu"},
+            {"level": 0, "room": "Mess Hall", "name": "Wulan"},
+            {"level": 0, "room": "Control Room", "name": "Galih"},
+            {"level": 0, "room": "Crew Quarters", "name": "Rara"},
+        ],
+        "walker_lines": [
+            "Did you see Earth from the top windows? Beautiful.",
+            "The Reactor Core only opens when all four terminals are done.",
+            "I spilled something green in the Bio Lab. Don't tell anyone.",
+            "The coffee machine in the mess hall is the most important thing on board.",
+            "Sort It Out in Storage gets faster and faster.",
+            "Press M to see the whole station.",
+            "Study the slides twice, the reactor boss asks about everything.",
+        ],
+    }
+
+
+
+def campus():
+    return {
+        "file": "cs_building.json", "name": "Computer Science Building", "size": (46, 30),
+        "levels": lambda: [ground_floor(), second_floor(), third_floor()],
+        "escalators": CAMPUS_ESCALATORS, "npcs": CAMPUS_NPCS, "rugs": CAMPUS_RUGS,
+        "walkers": CAMPUS_WALKERS, "walker_lines": CAMPUS_WALKER_LINES,
+    }
+
+
+def build(spec):
+    """Check one map and write its JSON; returns the number of problems."""
+    global W, H, LEVELS, ESCALATORS
+    W, H = spec["size"]
+    LEVELS = spec["levels"]()
+    ESCALATORS = spec.get("escalators", [])
     problems = check()
     for p in problems:
-        print("PROBLEM:", p)
+        print("PROBLEM (%s):" % spec["file"], p)
     data = {
-        "name": "Computer Science Building",
+        "name": spec["name"],
         "levels": [{"name": lv.name, "short": lv.short, "rows": lv.rows()} for lv in LEVELS],
         "rooms": [dict({"name": r["name"], "level": li, "at": list(r["seed"]), "floor": r["floor"], "mode": r["mode"]},
                        **({"label": list(r["label"])} if r["label"] else {}))
                   for li, lv in enumerate(LEVELS) for r in lv.rooms],
         "escalators": ESCALATORS,
-        "npcs": NPCS,
-        "rugs": RUGS,
-        "walkers": WALKERS,
-        "walker_lines": WALKER_LINES,
+        "npcs": spec.get("npcs", []),
+        "rugs": spec.get("rugs", []),
+        "walkers": spec.get("walkers", []),
+        "walker_lines": spec.get("walker_lines", []),
     }
-    OUT.write_text(json.dumps(data, indent=1))
+    for key in ("theme", "lighting"):
+        if key in spec:
+            data[key] = spec[key]
+    out = MAPS_DIR / spec["file"]
+    out.write_text(json.dumps(data, indent=1))
     if "--preview" in sys.argv:
-        preview()
-    print("wrote %s (%d problems)" % (OUT.relative_to(ROOT), len(problems)))
-    return 1 if problems else 0
+        preview(out.stem)
+    print("wrote %s (%d problems)" % (out.relative_to(ROOT), len(problems)))
+    return len(problems)
+
+
+def main():
+    return 1 if sum(build(spec) for spec in (campus(), science_lab())) else 0
 
 
 if __name__ == "__main__":

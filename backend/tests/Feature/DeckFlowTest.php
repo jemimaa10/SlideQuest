@@ -158,7 +158,8 @@ class DeckFlowTest extends TestCase
         $this->actingAs($other)->get("/decks/{$deck->id}")->assertNotFound();
         $this->put("/decks/{$deck->id}", ['title' => 'Mine now'])->assertNotFound();
         $this->delete("/decks/{$deck->id}")->assertNotFound();
-        $this->post("/decks/{$deck->id}/play")->assertNotFound();
+        $this->post("/decks/{$deck->id}/play", ['map' => 'cs_building'])->assertNotFound();
+        $this->get("/decks/{$deck->id}/play")->assertNotFound();
         $this->get('/decks')->assertDontSee('Stack and Queue');
         $this->assertModelExists($deck);
     }

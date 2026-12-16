@@ -1,0 +1,212 @@
+{
+ "name": "Orbital Research Station",
+ "levels": [
+  {
+   "name": "Research Station",
+   "short": "ST",
+   "rows": [
+    "  ##WWWWW#WWWW##   #WWWW#  ###WWWWWW###",
+    " ##.HH.GGG.FF.p#  ##....## #.uuu.uuu..##",
+    "##.............# ##......###.hhh.hhh...##",
+    "#..AAAA..AAAA..# #..kBk...##............#",
+    "#..hhhh..hhhhn.# #G......G##xx.uuCu..xx.#",
+    "#..............# #........##...hhhh.....#",
+    "#.G...R...kCk..# ##R....R###..........n.#",
+    "#.............b#  ##....####P..........w#",
+    "######DD####MM##K####LL###O######DD######",
+    " ##p......i.....p.........p....i.....p##",
+    " #.........................n...........#",
+    " #...........R......@..................#",
+    " ##.....gg.....................gg.....##",
+    "#####DD##O####MM##DDD##K#####DDT####DD###",
+    "#.HHH.FF.SS.#.QQQQQFQQ.vw.#N.N.N.l#UU.UU#",
+    "#...........#....n........#.......#.....#",
+    "#.AAAA.AAAA.#............p#.......#U....#",
+    "#.hhhh.hhhh.#..ttt..ttt...#.fff...#.....#",
+    "#...........#..hhh..hhh...D.......#..kC.#",
+    "#.AAAA.kCk..D.............D..c..n.#.....#",
+    "#.hhhh......D.............#.......Dxx...#",
+    "#..........n#..ttt..ttt...#.......D.....#",
+    "##...GG..UU.#..hhh..hhh...#N.N.N..#.UU..#",
+    " ##.........##...........##.......#....##",
+    "  ##......b.###.p.....p.###p.....S#...##",
+    "   #WWW###### ##WWWW##### ##WWW########"
+   ]
+  }
+ ],
+ "rooms": [
+  {
+   "name": "Bio Lab",
+   "level": 0,
+   "at": [
+    3,
+    1
+   ],
+   "floor": "cleanroom",
+   "mode": "term_match"
+  },
+  {
+   "name": "Reactor Core",
+   "level": 0,
+   "at": [
+    20,
+    1
+   ],
+   "floor": "core",
+   "mode": "boss"
+  },
+  {
+   "name": "Control Room",
+   "level": 0,
+   "at": [
+    28,
+    1
+   ],
+   "floor": "deckmetal",
+   "mode": "mcq"
+  },
+  {
+   "name": "Main Hall",
+   "level": 0,
+   "at": [
+    3,
+    9
+   ],
+   "floor": "labtile",
+   "mode": null
+  },
+  {
+   "name": "Chem Lab",
+   "level": 0,
+   "at": [
+    1,
+    14
+   ],
+   "floor": "cleanroom",
+   "mode": "order_up"
+  },
+  {
+   "name": "Mess Hall",
+   "level": 0,
+   "at": [
+    13,
+    14
+   ],
+   "floor": "labtile",
+   "mode": null
+  },
+  {
+   "name": "Crew Quarters",
+   "level": 0,
+   "at": [
+    27,
+    14
+   ],
+   "floor": "quarters",
+   "mode": null
+  },
+  {
+   "name": "Storage",
+   "level": 0,
+   "at": [
+    35,
+    14
+   ],
+   "floor": "deckmetal",
+   "mode": "sort"
+  }
+ ],
+ "escalators": [],
+ "npcs": [
+  {
+   "room": "Main Hall",
+   "sprite": 0,
+   "name": "Station Guide",
+   "line": "Welcome aboard! Four lab computers hold today's slides. Clear them and the Reactor Core opens. Press M for the map."
+  },
+  {
+   "room": "Bio Lab",
+   "sprite": 5,
+   "name": "Dr. Rahma",
+   "line": "My terminal matches terms with their meanings. Read the definition first."
+  },
+  {
+   "room": "Chem Lab",
+   "sprite": 1,
+   "name": "Lab Assistant",
+   "line": "Mind the fume hoods. The computer here wants the steps in the right order."
+  },
+  {
+   "room": "Control Room",
+   "sprite": 3,
+   "name": "Engineer",
+   "line": "The quiz terminal is between the servers. Don't touch the red buttons."
+  },
+  {
+   "room": "Mess Hall",
+   "sprite": 4,
+   "name": "Chef",
+   "line": "Space noodles again today. Eat up, the reactor boss is tough."
+  },
+  {
+   "room": "Crew Quarters",
+   "sprite": 2,
+   "name": "Intern",
+   "line": "I sleep in pod three. Storage has a computer that sorts things into bins."
+  }
+ ],
+ "rugs": [],
+ "walkers": [
+  {
+   "level": 0,
+   "room": "Main Hall",
+   "name": "Arka"
+  },
+  {
+   "level": 0,
+   "room": "Main Hall",
+   "name": "Nova"
+  },
+  {
+   "level": 0,
+   "room": "Bio Lab",
+   "name": "Sinta"
+  },
+  {
+   "level": 0,
+   "room": "Mess Hall",
+   "name": "Bayu"
+  },
+  {
+   "level": 0,
+   "room": "Mess Hall",
+   "name": "Wulan"
+  },
+  {
+   "level": 0,
+   "room": "Control Room",
+   "name": "Galih"
+  },
+  {
+   "level": 0,
+   "room": "Crew Quarters",
+   "name": "Rara"
+  }
+ ],
+ "walker_lines": [
+  "Did you see Earth from the top windows? Beautiful.",
+  "The Reactor Core only opens when all four terminals are done.",
+  "I spilled something green in the Bio Lab. Don't tell anyone.",
+  "The coffee machine in the mess hall is the most important thing on board.",
+  "Sort It Out in Storage gets faster and faster.",
+  "Press M to see the whole station.",
+  "Study the slides twice, the reactor boss asks about everything."
+ ],
+ "theme": "lab",
+ "lighting": {
+  "ambient": "#7d8a96",
+  "lamp": "#d6f4ff",
+  "lamp_energy": 0.42,
+  "windows": "space"
+ }
+}

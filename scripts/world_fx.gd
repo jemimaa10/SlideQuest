@@ -8,6 +8,9 @@ extends Node2D
 ##     the boss terminal and the locked Exam Hall door pulse red
 ##   - a soft vignette over the screen (under the HUD)
 ## The lights are drawn at screen resolution, so they stay smooth over the pixel art.
+##
+## A map can set its own mood in "lighting": "ambient" and "lamp" colours,
+## "lamp_energy", and "windows": "sun" (shafts of sunlight) or "space" (a faint blue glow).
 
 const AMBIENT := Color("#8d8393")
 const LAMP_SPACING := 5
@@ -50,7 +53,8 @@ func build() -> void:
 	_beam = _beam_texture()
 	_dot = _dot_texture()
 	var ambient := CanvasModulate.new()
-	ambient.color = AMBIENT
+	var mood: Dictionary = main.map.get("lighting", {})
+	ambient.color = Color(str(mood.get("ambient", AMBIENT.to_html(false))))
 	add_child(ambient)
 	_ceiling_lamps()
 	_windows()
@@ -100,6 +104,11 @@ func _ceiling_lamps() -> void:
 	for room in main.rooms:
 		var origin: Vector2i = main.levels[room.level].rect.position
 		var style: Array = LAMPS.get(room.floor, LAMP_DEFAULT)
+		var mood: Dictionary = main.map.get("lighting", {})
+		if mood.has("lamp") and room.floor != "core":
+			style = [Color(str(mood.lamp)), float(mood.get("lamp_energy", 0.45))]
+		elif room.floor == "core":
+			style = [Color("#6fe8f0"), 0.38]
 		var placed := 0
 		for cell in room.cells:
 			var local: Vector2i = cell - origin
@@ -118,6 +127,10 @@ func _windows() -> void:
 			if main._char_at(cell) != "W" or not main._has_floor(cell + Vector2i.DOWN):
 				continue
 			var top := Vector2(cell.x * main.TILE + main.TILE / 2.0, (cell.y + 1) * main.TILE)
+			if str(main.map.get("lighting", {}).get("windows", "sun")) == "space":
+				# no sun out there: a cold glow from the stars and the planet
+				_light(top + Vector2(0, 10), Color("#7fb8ff"), 0.35, 1.8)
+				continue
 			var light := _light(top, SUN, 0.6, 2.5, _beam)
 			# the beam texture's top edge sits under the window
 			light.offset = Vector2(_beam.get_width() * 0.3, _beam.get_height() / 2.0)
@@ -155,6 +168,15 @@ func _props() -> void:
 			var cell := Vector2i(x, y)
 			var center: Vector2 = main._cell_center(cell)
 			match main._char_at(cell):
+				"G":
+					var tank := _light(center + Vector2(0, -6), Color("#5fe8d0"), 0.7, 1.6)
+					_pulse(tank, 0.5, 0.85, 2.4 + randf())
+				"R":
+					_light(center + Vector2(0, -12), Color("#7fe6ec"), 0.75, 1.7)
+				"H":
+					_light(center + Vector2(0, -6), Color("#bff6fa"), 0.5, 1.2)
+				"F", "N":
+					_light(center + Vector2(0, -4), Color("#7fe6ec"), 0.3, 0.9)
 				"u":
 					_light(center + Vector2(0, -14), Color("#8cc8ff"), 0.45, 1.1)
 				"C":

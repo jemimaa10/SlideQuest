@@ -27,7 +27,10 @@
                 <tbody>
                     @foreach ($plays as $play)
                         <tr>
-                            <td><a href="{{ route('history.show', $play) }}"><strong>{{ $play->deck->title }}</strong></a></td>
+                            <td>
+                                <a href="{{ route('history.show', $play) }}"><strong>{{ $play->deck->title }}</strong></a>
+                                <div class="small muted">{{ $play->mapName() }}</div>
+                            </td>
                             <td class="muted">{{ $play->finished_at->translatedFormat('d M Y, H:i') }}</td>
                             <td>
                                 <div class="score">

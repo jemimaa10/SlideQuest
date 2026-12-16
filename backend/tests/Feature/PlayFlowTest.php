@@ -29,9 +29,9 @@ class PlayFlowTest extends TestCase
         ]);
     }
 
-    private function startPlay(): Play
+    private function startPlay(string $map = 'science_lab'): Play
     {
-        $response = $this->actingAs($this->user)->post("/decks/{$this->deck->id}/play");
+        $response = $this->actingAs($this->user)->post("/decks/{$this->deck->id}/play", ['map' => $map]);
         $play = Play::latest('id')->firstOrFail();
         $response->assertRedirect("/play/{$play->id}");
 
@@ -44,15 +44,17 @@ class PlayFlowTest extends TestCase
         $this->assertSame(Play::PLAYING, $play->status);
         $this->assertSame(48, strlen($play->token));
 
+        $this->assertSame('science_lab', $play->map);
         $this->get("/play/{$play->id}")->assertOk()
-            ->assertViewHas('gameUrl', fn (string $url) => str_ends_with($url, 'game/index.html?play='.$play->token));
+            ->assertViewHas('gameUrl', fn (string $url) => str_ends_with($url, 'game/index.html?play='.$play->token.'&map=science_lab'));
 
         // the game, with only the token
         $this->getJson("/api/plays/{$play->token}")
             ->assertOk()
             ->assertJsonPath('deck', 'Stack and Queue')
             ->assertJsonPath('items.0.term', 'Stack')
-            ->assertJsonPath('player', 'Siti');
+            ->assertJsonPath('player', 'Siti')
+            ->assertJsonPath('map', 'science_lab');
 
         $this->postJson("/api/plays/{$play->token}/finish", [
             'correct' => 9, 'total' => 10,
@@ -68,13 +70,41 @@ class PlayFlowTest extends TestCase
         $this->assertNotNull($play->finished_at);
 
         $this->get('/history')->assertOk()->assertSee('Stack and Queue')->assertSee('9/10');
-        $this->get("/history/{$play->id}")->assertOk()->assertSee('Term Match')->assertSee('Boss Fight');
+        $this->get("/history/{$play->id}")->assertOk()->assertSee('Term Match')->assertSee('Boss Fight')
+            ->assertSee('Orbital Research Station');
         $this->get("/play/{$play->id}")->assertRedirect("/history/{$play->id}");
         $this->get('/')->assertSee('Stack and Queue');
 
         // a token works once
         $this->getJson("/api/plays/{$play->token}")->assertStatus(410);
         $this->postJson("/api/plays/{$play->token}/finish", ['correct' => 10, 'total' => 10, 'results' => []])->assertStatus(409);
+    }
+
+    public function test_the_player_picks_a_map_before_playing(): void
+    {
+        $this->actingAs($this->user)->get("/decks/{$this->deck->id}/play")
+            ->assertOk()
+            ->assertSee('Computer Science Building')
+            ->assertSee('Orbital Research Station')
+            ->assertSee('img/maps/science_lab.jpg');
+
+        $this->post("/decks/{$this->deck->id}/play", ['map' => 'moon_base'])->assertSessionHasErrors('map');
+        $this->post("/decks/{$this->deck->id}/play", [])->assertSessionHasErrors('map');
+        $this->assertSame(0, Play::count());
+
+        // the map played last time is picked already
+        $this->startPlay('science_lab');
+        $this->get("/decks/{$this->deck->id}/play")->assertViewHas('chosen', 'science_lab');
+    }
+
+    public function test_save_and_play_goes_to_the_map_choice(): void
+    {
+        $this->deck->update(['slides' => [['number' => 1, 'title' => 'Stack', 'lines' => ['Stack: last in, first out'], 'notes' => '']]]);
+
+        $this->actingAs($this->user)->put("/decks/{$this->deck->id}", [
+            'title' => 'Stack', 'action' => 'play',
+            'definitions' => [['term' => 'Stack', 'definition' => 'last in, first out', 'slide' => 1]],
+        ])->assertRedirect("/decks/{$this->deck->id}/play");
     }
 
     public function test_unfinished_games_are_not_in_the_history(): void
@@ -99,7 +129,8 @@ class PlayFlowTest extends TestCase
     {
         $this->deck->update(['pack' => ['deck' => 'x', 'items' => []]]);
 
-        $this->actingAs($this->user)->post("/decks/{$this->deck->id}/play")->assertStatus(409);
+        $this->actingAs($this->user)->post("/decks/{$this->deck->id}/play", ['map' => 'cs_building'])->assertStatus(409);
+        $this->get("/decks/{$this->deck->id}/play")->assertStatus(409);
     }
 
     public function test_history_belongs_to_its_user_and_can_be_deleted(): void

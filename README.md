@@ -68,7 +68,15 @@ decides when a mode has too little content.
 
 ## Map format
 
-A building is one JSON file in `data/maps/`. `cs_building.json` is made by
+A building is one JSON file in `data/maps/`. There are two:
+
+| Map | What it is |
+|---|---|
+| `cs_building` | Computer Science Building: three floors, escalators, library, cafe, roof garden. |
+| `science_lab` | Orbital Research Station: one floor packed with lab gear (benches, fume hoods, specimen tanks, sleep pods, a galley), the boss in the Reactor Core. |
+
+The website asks which map to play and opens the game with `?map=<id>`; on desktop
+use `-- --map=<id>`. Both maps are made by
 `python tools/make_map.py` (add `--preview` for a picture of each floor), which
 draws rooms as shapes (rectangles, octagons, cut corners and unions of them),
 puts walls round them and windows on the outside, and checks that everything
@@ -83,7 +91,9 @@ can be reached. Edit that script rather than the JSON.
   Props: `u` desk with PC, `k` desk, `t` table, `c` coffee table, `h` office chair, `g` bench,
   `q` armchair, `S` bookshelf, `p` plant, `v` vending machine, `w` water dispenser,
   `r` counter, `m` espresso counter, `f` sofa, `x` server rack, `l` locker, `P` printer,
-  `b` bin, `a` round table, `j` planter, `Y` parasol table, `i` info screen.
+  `b` bin, `a` round table, `j` planter, `Y` parasol table, `i` info screen,
+  `A` lab bench (flasks or a microscope), `H` fume hood, `F` sample fridge, `G` specimen tank,
+  `N` sleep pod, `Q` galley counter (sink or stove), `R` holo table, `U` crates.
   Desks (`u`, `k`, `C`, `B`), tables, benches, shelves, counters, sofas, racks, planters,
   whiteboards, glass entrances and the Exam Hall door join with the same kind next to them
   on a row into one long piece.
@@ -95,6 +105,10 @@ can be reached. Edit that script rather than the JSON.
   down ones at their north end.
 - `npcs`: who stands on the `n` cells of each room, and what they say.
 - `rugs`: `level`, `rect` `[x, y, w, h]` and `style` (`red`, `teal` or `gold`).
+- `theme` (optional): `lab` draws walls, windows and the shared furniture in the
+  station's white and teal (tiles named `lab/...` in the atlas) instead of the campus look.
+- `lighting` (optional): `ambient` and `lamp` colours, `lamp_energy`, and `windows`:
+  `sun` (sun shafts with dust) or `space` (a cold glow from the stars).
 - `walkers`: students who walk round (`level`, `room` they start in, `name`), and
   `walker_lines`, one thing each of them says when you talk to them (E or a click).
   They wander their room and the rooms next door, wait for each other and for the

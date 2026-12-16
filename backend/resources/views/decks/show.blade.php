@@ -51,10 +51,7 @@
                 </p>
             </div>
             @if ($deck->isPlayable())
-                <form method="post" action="{{ route('plays.store', $deck) }}">
-                    @csrf
-                    <button class="button button-play button-big">▶ {{ __('app.play.play_now') }}</button>
-                </form>
+                <a class="button button-play button-big" href="{{ route('plays.create', $deck) }}">▶ {{ __('app.play.play_now') }}</a>
             @endif
         </section>
 

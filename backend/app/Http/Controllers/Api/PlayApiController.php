@@ -25,6 +25,7 @@ class PlayApiController extends Controller
             'language' => $pack['language'] ?? 'en',
             'items' => $pack['items'] ?? [],
             'player' => $play->user->name,
+            'map' => $play->map,
         ]);
     }
 

@@ -334,7 +334,11 @@ def cap(c, x0, y0, x1, y1, n=False, e=False, s=False, w=False, seed=0):
 
 
 def face(c, x0, x1, oy=LIFT, seed=0):
-    """Wall face from oy to oy+31: cream paint, a rail and a wood baseboard."""
+    """Wall face from oy to oy+31: cream paint, a rail and a wood baseboard
+    (or the station's white panels, with the lab theme)."""
+    if THEME.get("wall") == "panel":
+        panel_face(c, x0, x1, oy, seed)
+        return
     rnd = random.Random(seed)
     c.rect(x0, oy, x1, oy + 31, FACE)
     c.hline(x0, x1, oy, dim(FACE, .38))
@@ -554,7 +558,10 @@ WOOD_FRONT = "#9b643a"
 WOOD_DARK = "#5a3622"
 
 
-def desk_body(c, x0, x1, mx, top=WOOD, front=WOOD_FRONT):
+def desk_body(c, x0, x1, mx, top=None, front=None):
+    # read the colours now, not when the function was defined, so themes apply
+    top = top or WOOD
+    front = front or WOOD_FRONT
     rnd = random.Random(x0 + x1 * 3)
     c.rect(x0, 21, x1, 32, top)
     c.hline(x0, x1, 21, dim(top, .08))
@@ -685,7 +692,7 @@ def deco_boss(c, mx):
 
 
 def prop_table(j):
-    top, front = "#d8a76c", "#a8743f"
+    top, front = THEME["table"]
 
     def draw(c, x0, x1, mx):
         c.rect(x0, 24, x1, 35, top)
@@ -776,7 +783,7 @@ BOOKS = ("#4f7fb5", "#e3b341", "#5fa060", "#c9544b", "#8d6bb5", "#e98a4f", "#3f8
 
 
 def prop_shelf(j, n):
-    frame_c = "#8a5a34"
+    frame_c = THEME["shelf"]
 
     def draw(c, x0, x1, mx):
         rnd = random.Random(n * 31 + 7)
@@ -823,7 +830,7 @@ def foliage(c, blobs, dark="#3b6e2f", mid="#5c9a3a", light="#8cc152"):
 
 
 def plant_pot(c, top=34):
-    pot = "#b8643a"
+    pot = THEME["pot"]
     c.rect(9, top, 22, top + 2, lit(pot, .15))
     c.hline(9, 22, top, lit(pot, .35))
     for i, y in enumerate(range(top + 3, 46)):
@@ -902,7 +909,7 @@ def prop_water():
 
 
 def prop_counter(j):
-    top, front = "#f3ede1", "#9b643a"
+    top, front = THEME["counter"]
 
     def draw(c, x0, x1, mx):
         c.rect(x0, 16, x1, 23, top)
@@ -965,7 +972,7 @@ def prop_rack(j):
 
 def prop_locker():
     c = Canvas(T, PH)
-    body = "#6f8aa3"
+    body = THEME["locker"]
     c.rect(3, 2, 28, 46, body)
     c.rect(3, 2, 28, 5, lit(body, .3))
     for x0 in (4, 16):
@@ -1396,6 +1403,339 @@ def shadow_of(obj):
     return c
 
 
+# ---------------------------------------------------------------- themes
+
+# Every colour that changes between the campus and the research station.
+CAMPUS_THEME = {
+    "cap": "#e6d7b8", "cap_line": "#3b2c30", "face": "#efe4cc", "base": "#8c5a35",
+    "wall": "paint", "window": "sky",
+    "wood": "#c98d55", "wood_front": "#9b643a", "wood_dark": "#5a3622",
+    "shelf": "#8a5a34", "pot": "#b8643a", "table": ("#d8a76c", "#a8743f"),
+    "counter": ("#f3ede1", "#9b643a"), "sofa": "#4f7fa8", "chair": "#3f6f9f",
+    "armchair": "#3d8b85", "locker": "#6f8aa3", "dual": False,
+}
+LAB_THEME = {
+    "cap": "#d6e1e6", "cap_line": "#22303a", "face": "#eef3f5", "base": "#2f7f8a",
+    "wall": "panel", "window": "space",
+    "wood": "#e9eff1", "wood_front": "#c2ced4", "wood_dark": "#52626c",
+    "shelf": "#cdd8dd", "pot": "#e9eff1", "table": ("#f3f7f8", "#b4c1c8"),
+    "counter": ("#f3f7f8", "#9fb0b8"), "sofa": "#cdd7db", "chair": "#e6edf0",
+    "armchair": "#4fb3b8", "locker": "#dde5e9", "dual": True,
+}
+THEME = dict(CAMPUS_THEME)
+
+
+def apply_theme(theme):
+    """Point the drawing code at a theme's colours."""
+    global CAP, CAP_LINE, FACE, BASE_WOOD, WOOD, WOOD_FRONT, WOOD_DARK
+    THEME.clear()
+    THEME.update(theme)
+    CAP, CAP_LINE, FACE, BASE_WOOD = theme["cap"], theme["cap_line"], theme["face"], theme["base"]
+    WOOD, WOOD_FRONT, WOOD_DARK = theme["wood"], theme["wood_front"], theme["wood_dark"]
+
+
+def panel_face(c, x0, x1, oy, seed):
+    """Station wall: white panels with seams, a glowing teal strip and a teal base."""
+    c.rect(x0, oy, x1, oy + 31, FACE)
+    c.hline(x0, x1, oy, dim(FACE, .42))
+    c.hline(x0, x1, oy + 1, dim(FACE, .22))
+    c.hline(x0, x1, oy + 2, dim(FACE, .08))
+    for x in range(x0, x1 + 1):
+        if x % 16 == 0:
+            c.vline(x, oy + 3, oy + 24, dim(FACE, .14))
+            c.vline(x + 1, oy + 3, oy + 24, lit(FACE, .4))
+    c.hline(x0, x1, oy + 11, dim(FACE, .07))
+    c.hline(x0, x1, oy + 18, "#7fe6ec")
+    c.hline(x0, x1, oy + 19, "#3fc4cf")
+    c.hline(x0, x1, oy + 20, dim(FACE, .12))
+    c.hline(x0, x1, oy + 25, lit(BASE_WOOD, .35))
+    c.rect(x0, oy + 26, x1, oy + 30, BASE_WOOD)
+    c.hline(x0, x1, oy + 31, dim(BASE_WOOD, .5))
+
+
+def stars(c, x0, y0, x1, y1, seed):
+    rnd = random.Random(seed)
+    for y in range(y0, y1 + 1):
+        c.hline(x0, x1, y, mix("#050b1f", "#16245a", (y - y0) / max(y1 - y0, 1)))
+    for _ in range((x1 - x0 + 1) * (y1 - y0 + 1) // 18):
+        x, y = rnd.randrange(x0, x1 + 1), rnd.randrange(y0, y1 + 1)
+        c.px(x, y, rnd.choice(("#ffffff", "#cfe6ff", "#9fb8ff", "#ffe9b8")))
+    if rnd.random() < .35:
+        x, y = rnd.randrange(x0 + 2, x1 - 1), rnd.randrange(y0 + 1, y1 - 1)
+        c.px(x, y, "#ffffff")
+        for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+            c.px(x + dx, y + dy, "#9fb8ff")
+
+
+def space_window_strip(c, x0, x1, mx):
+    """A long window onto space, framed in dark metal; a planet in some panes."""
+    oy = LIFT
+    c.rect(x0 + 1, oy + 2, x1 - 1, oy + 23, "#22303a")
+    stars(c, x0 + 3, oy + 4, x1 - 3, oy + 21, seed=x0 * 7 + mx)
+    if (mx // T) % 3 == 1 and x1 - x0 > T:
+        cx, cy = mx + 22, oy + 26
+        for y in range(oy + 4, oy + 22):
+            for x in range(max(x0 + 3, mx), min(x1 - 3, mx + T + 12)):
+                d = ((x - cx) / 18) ** 2 + ((y - cy) / 14) ** 2
+                if d <= 1:
+                    col = "#2f7fc4" if (x * 3 + y * 5) % 11 else "#5fb06a"
+                    if d > .8:
+                        col = "#8fd0ff"
+                    c.px(x, y, col)
+    for x in range(mx, mx + T):
+        if x0 + 2 < x < x1 - 2 and (x - mx) in (0, 31):
+            c.vline(x, oy + 2, oy + 23, "#22303a")
+    c.hline(x0 + 1, x1 - 1, oy + 2, "#46596a")
+    c.hline(x0 + 1, x1 - 1, oy + 24, "#7fe6ec")
+
+
+def space_window_south_strip(c, x0, x1, mx):
+    cap(c, x0, LIFT, x1, PH - 1, n=True, s=True)
+    c.rect(x0 + 1, LIFT + 10, x1 - 1, LIFT + 21, "#22303a")
+    stars(c, x0 + 2, LIFT + 12, x1 - 2, LIFT + 19, seed=x0 + mx)
+
+
+def sky_window_strip(c, x0, x1, mx):
+    deco_window(c, mx)
+
+
+def sky_window_south_strip(c, x0, x1, mx):
+    win = window_south()
+    c.img.paste(win.img, (mx, 0))
+    c.p = c.img.load()
+
+
+# ---------------------------------------------------------------- station floors
+
+def floor_core(base, seed):
+    rnd = random.Random(seed)
+    c = Canvas()
+    c.rect(0, 0, T - 1, T - 1, base)
+    for i in (0, 16):
+        c.hline(0, T - 1, i, "#1f6f7a")
+        c.vline(i, 0, T - 1, "#1f6f7a")
+    c.px(0, 0, "#7fe6ec")
+    c.px(16, 16, "#7fe6ec")
+    for _ in range(10):
+        c.px(rnd.randrange(T), rnd.randrange(T), lit(base, .12))
+    return c
+
+
+FLOORS.update({
+    "cleanroom": (floor_squares, "#dcecec"),
+    "labtile": (floor_squares, "#e7ecee"),
+    "deckmetal": (floor_grate, "#8c98a2"),
+    "quarters": (floor_carpet, "#c3ced4"),
+    "core": (floor_core, "#16232c"),
+})
+
+
+# ---------------------------------------------------------------- station props
+
+TEAL = "#3fc4cf"
+
+
+def deco_dual(screen):
+    """Two screens side by side on one desk, and a keyboard."""
+    def draw(c, mx):
+        for ox in (1, 16):
+            c.rect(mx + ox, 7, mx + ox + 14, 19, "#26323c")
+            c.hline(mx + ox, mx + ox + 14, 7, "#3c4a56")
+            screen(c, mx + ox + 2, 9, mx + ox + 12, 17)
+            c.rect(mx + ox + 6, 20, mx + ox + 8, 23, "#3a4652")
+        c.rect(mx + 8, 24, mx + 23, 25, "#3a4652")
+        keyboard(c, mx)
+    return draw
+
+
+def screen_teal(c, x0, y0, x1, y1):
+    for y in range(y0, y1 + 1):
+        c.hline(x0, x1, y, mix("#1d6f7a", "#3fc4cf", (y - y0) / max(y1 - y0, 1)))
+    for y in range(y0 + 2, y1, 2):
+        c.hline(x0 + 1, x0 + 1 + (y * 7) % (x1 - x0 - 1), y, "#bff6fa")
+
+
+def lab_bench(j, variant):
+    top, front = "#f1f5f6", "#c7d2d8"
+
+    def draw(c, x0, x1, mx):
+        c.rect(x0, 22, x1, 33, top)
+        c.hline(x0, x1, 22, dim(top, .08))
+        c.hline(x0, x1, 33, TEAL)
+        c.rect(x0, 34, x1, 44, front)
+        c.hline(x0, x1, 34, dim(front, .2))
+        for x in range(mx + 1, mx + T, 10):
+            if x0 + 1 <= x <= x1 - 9:
+                c.rect(x, 36, x + 8, 43, lit(front, .1))
+                c.hline(x + 2, x + 6, 38, dim(front, .35))
+        c.rect(x0 + 1, 45, x0 + 3, 46, "#52626c")
+        c.rect(x1 - 3, 45, x1 - 1, 46, "#52626c")
+        if variant == 0:
+            # flasks and a rack of test tubes
+            c.rect(mx + 5, 15, mx + 7, 22, "#dff3f6")
+            c.rect(mx + 4, 23, mx + 8, 29, "#dff3f6")
+            c.rect(mx + 4, 25, mx + 8, 29, "#4f9fe0")
+            c.ellipse(mx + 15, 26, 4, 3.5, "#dff3f6")
+            c.ellipse(mx + 15, 27, 3.4, 2.4, "#6cd08a")
+            c.rect(mx + 14, 19, mx + 16, 23, "#dff3f6")
+            c.rect(mx + 20, 24, mx + 28, 26, "#7d8792")
+            for i, col in enumerate(("#e5534b", "#e3b341", "#3fc4cf", "#8d6bb5")):
+                c.rect(mx + 21 + i * 2, 17, mx + 21 + i * 2, 23, col)
+                c.px(mx + 21 + i * 2, 16, "#f6fbff")
+        else:
+            # microscope with a slide on the stage
+            c.rect(mx + 10, 26, mx + 21, 29, "#3a4652")
+            c.rect(mx + 17, 12, mx + 19, 26, "#3a4652")
+            c.rect(mx + 12, 10, mx + 18, 13, "#52626c")
+            c.rect(mx + 12, 14, mx + 14, 20, "#26323c")
+            c.rect(mx + 11, 21, mx + 16, 22, "#c7d2d8")
+            c.rect(mx + 12, 21, mx + 14, 21, "#bff6fa")
+            c.px(mx + 13, 9, TEAL)
+            c.rect(mx + 23, 27, mx + 28, 29, "#f6fbff")
+            c.hline(mx + 24, mx + 27, 28, "#e5534b")
+    return joined(j, draw)
+
+
+def fume_hood():
+    c = Canvas(T, PH)
+    c.rect(2, 0, 29, 46, "#cfd9de")
+    c.rect(2, 0, 29, 3, "#e9eff1")
+    c.rect(5, 1, 26, 2, "#7d8792")
+    for y in range(6, 30):
+        for x in range(5, 27):
+            t = (y - 6) / 24
+            c.px(x, y, mix("#bff6fa", "#5fb8c4", t) if (x + y) % 9 else "#e8fbfd")
+    c.rect(5, 16, 26, 17, "#9fb0b8")
+    c.rect(8, 22, 11, 29, "#dff3f6")
+    c.rect(8, 25, 11, 29, "#e3b341")
+    c.rect(18, 24, 22, 29, "#dff3f6")
+    c.rect(5, 30, 26, 31, "#52626c")
+    c.rect(3, 32, 28, 45, "#c2ced4")
+    c.vline(15, 33, 45, dim("#c2ced4", .25))
+    c.rect(11, 38, 13, 39, "#52626c")
+    c.rect(18, 38, 20, 39, "#52626c")
+    c.px(25, 34, "#5cc479")
+    c.outline()
+    c.shadow(16, 46, 13, 1.8)
+    return c
+
+
+def sample_fridge():
+    c = Canvas(T, PH)
+    c.rect(4, 2, 27, 46, "#eef3f5")
+    c.rect(4, 2, 27, 5, "#ffffff")
+    c.rect(7, 8, 24, 36, "#a9dfe6")
+    for y in (14, 22, 30):
+        c.hline(7, 24, y, "#7d8792")
+        for x in range(8, 24, 3):
+            col = ("#e5534b", "#3fc4cf", "#e3b341", "#8d6bb5")[(x + y) % 4]
+            c.rect(x, y - 5, x + 1, y - 1, col)
+            c.px(x, y - 6, "#f6fbff")
+    for i in range(5):
+        c.px(9 + i, 10 + i * 4, "#e8fbfd")
+    c.rect(22, 38, 25, 40, "#26323c")
+    c.px(23, 39, TEAL)
+    c.hline(4, 27, 42, TEAL)
+    c.outline()
+    c.shadow(16, 46, 12, 1.8)
+    return c
+
+
+def specimen_tank():
+    c = Canvas(T, PH)
+    c.rect(7, 1, 24, 5, "#7d8792")
+    c.hline(7, 24, 1, "#aab2bb")
+    for y in range(6, 39):
+        t = (y - 6) / 33
+        for x in range(8, 24):
+            edge = x in (8, 23)
+            col = mix("#5fe8d0", "#1a8f9a", t)
+            if edge:
+                col = lit(col, .35)
+            if x in (10, 11):
+                col = lit(col, .3)
+            c.px(x, y, col)
+    c.ellipse(16, 22, 4.5, 6, "#16585f")
+    c.ellipse(15, 20, 1.5, 1.5, "#0e3a40")
+    rnd = random.Random(5)
+    for _ in range(9):
+        c.px(rnd.randrange(10, 23), rnd.randrange(8, 36), "#e8fffb")
+    c.rect(6, 39, 25, 45, "#52626c")
+    c.hline(6, 25, 39, "#7d8792")
+    c.hline(9, 22, 42, TEAL)
+    c.outline()
+    c.shadow(16, 46, 10, 1.8)
+    return c
+
+
+def sleep_pod():
+    c = Canvas(T, PH)
+    c.rect(3, 12, 28, 19, "#2f7f8a")
+    c.hline(3, 28, 12, lit("#2f7f8a", .3))
+    c.rect(3, 20, 28, 41, "#eef3f5")
+    c.rect(6, 21, 25, 26, "#ffffff")
+    c.hline(6, 25, 26, "#cdd7db")
+    c.rect(4, 29, 27, 40, "#4fb3b8")
+    c.hline(4, 27, 29, lit("#4fb3b8", .3))
+    c.hline(4, 27, 34, dim("#4fb3b8", .15))
+    c.rect(3, 41, 28, 44, "#c2ced4")
+    c.px(25, 15, "#7fe6ec")
+    c.outline()
+    c.shadow(16, 46, 13, 2)
+    return c
+
+
+def galley(j, variant):
+    top, front = "#f3f7f8", "#9fb0b8"
+
+    def draw(c, x0, x1, mx):
+        prop_counter_body(c, x0, x1, mx, top, front)
+        if variant == 0:
+            c.rect(mx + 7, 17, mx + 24, 22, "#aab2bb")
+            c.rect(mx + 9, 18, mx + 22, 21, "#7d8792")
+            c.rect(mx + 15, 12, mx + 16, 17, "#c9d0d6")
+            c.rect(mx + 15, 12, mx + 19, 13, "#c9d0d6")
+        else:
+            c.rect(mx + 5, 16, mx + 26, 22, "#22262c")
+            c.ellipse(mx + 11, 19, 3.6, 2, "#4a505c")
+            c.ellipse(mx + 21, 19, 3.6, 2, "#4a505c")
+            c.ellipse(mx + 11, 19, 2, 1, "#e5534b")
+            c.rect(mx + 14, 10, mx + 19, 15, "#7d8792")
+            c.hline(mx + 14, mx + 19, 10, "#aab2bb")
+    return joined(j, draw)
+
+
+def holo_table():
+    c = Canvas(T, PH)
+    c.ellipse(16, 36, 11, 5, "#26323c")
+    c.ellipse(16, 35, 10, 4, "#3a4652")
+    c.ellipse(16, 35, 6, 2, TEAL)
+    c.rect(13, 39, 19, 45, "#26323c")
+    c.outline()
+    # the hologram floats above, see-through
+    for y in range(6, 31):
+        for x in range(5, 28):
+            d = ((x - 16) / 10) ** 2 + ((y - 18) / 11) ** 2
+            if d <= 1 and ((y % 3 == 0) or abs(d - .9) < .1 or (x - 16) % 5 == 0):
+                c.p[x, y] = (127, 230, 236, 150 if d > .8 else 95)
+    c.shadow(16, 45, 10, 2)
+    return c
+
+
+def crates():
+    c = Canvas(T, PH)
+    for x0, y0, x1, y1, col in ((3, 28, 28, 45, "#8c98a2"), (7, 12, 24, 27, "#b4c1c8")):
+        c.rect(x0, y0, x1, y1, col)
+        c.rect(x0, y0, x1, y0 + 2, lit(col, .3))
+        c.frame(x0 + 2, y0 + 4, x1 - 2, y1 - 2, dim(col, .2))
+        c.hline(x0 + 2, x1 - 2, (y0 + y1) // 2, TEAL)
+    c.rect(10, 35, 15, 38, "#f6fbff")
+    c.hline(11, 14, 36, "#26323c")
+    c.outline()
+    c.shadow(16, 46, 13, 2)
+    return c
+
+
 # ---------------------------------------------------------------- characters
 
 PLAYER = {"skin": "#f1c7a5", "hair": "#4a2e22", "style": "short", "glasses": True,
@@ -1604,6 +1944,52 @@ def heart_points():
 
 # ---------------------------------------------------------------- build
 
+def themed_objects():
+    """Walls, wall decorations and the furniture both maps share, in the current theme."""
+    o = {}
+    for m in range(16):
+        o["wall_top_%d" % m] = wall_top(m)
+    for m in range(8):
+        o["wall_face_%d" % m] = wall_face(m, seed=m)
+    o["wall_tv"] = decorated(deco_tv)
+    o["wall_clock"] = decorated(deco_clock)
+    o["wall_poster"] = decorated(deco_poster)
+    space = THEME["window"] == "space"
+    for j in JOINS:
+        o["wall_window_" + j] = wall_strip(j, space_window_strip if space else sky_window_strip)
+        o["wall_window_south_" + j] = wall_strip(j, space_window_south_strip if space else sky_window_south_strip, south=True)
+        o["wall_board_" + j] = wall_strip(j, board_strip)
+        o["entrance_" + j] = wall_strip(j, entrance_strip)
+        o["entrance_s_" + j] = wall_strip(j, entrance_south_strip, south=True)
+        o["boss_door_" + j] = wall_strip(j, boss_strip(False))
+        o["boss_door_open_" + j] = wall_strip(j, boss_strip(True))
+        o["desk_" + j] = prop_desk(j, deco_papers)
+        o["desk_b_" + j] = prop_desk(j, deco_lamp)
+        pc_screen = deco_dual(screen_teal) if THEME["dual"] else deco_pc(screen_idle)
+        o["desk_pc_" + j] = prop_desk(j, pc_screen)
+        o["pc_" + j] = prop_desk(j, deco_quiz_pc)
+        o["pc_done_" + j] = prop_desk(j, deco_pc(screen_done))
+        o["boss_" + j] = prop_desk(j, deco_boss)
+        o["table_" + j] = prop_table(j)
+        o["bench_" + j] = prop_bench(j)
+        o["counter_" + j] = prop_counter(j)
+        o["sofa_" + j] = prop_sofa(j, THEME["sofa"])
+        o["rack_" + j] = prop_rack(j)
+        for n in range(3):
+            o["shelf_%s_%d" % (j, n)] = prop_shelf(j, n)
+    o["coffee"] = prop_coffee()
+    o["office_chair"] = office_chair(THEME["chair"])
+    o["armchair"] = armchair(THEME["armchair"])
+    o["plant"] = prop_plant(0)
+    o["plant_b"] = prop_plant(1)
+    o["vending"] = prop_vending()
+    o["water"] = prop_water()
+    o["locker"] = prop_locker()
+    o["printer"] = prop_printer()
+    o["bin"] = prop_bin()
+    return o
+
+
 def build_tiles():
     tiles = {}
     for name, (style, base) in FLOORS.items():
@@ -1614,45 +2000,10 @@ def build_tiles():
         tiles["shade_%d" % m] = shade(m)
 
     objects = {}
-    for m in range(16):
-        objects["wall_top_%d" % m] = wall_top(m)
-    for m in range(8):
-        objects["wall_face_%d" % m] = wall_face(m, seed=m)
-    objects["wall_window"] = decorated(deco_window)
-    objects["wall_window_s"] = window_south()
-    objects["wall_tv"] = decorated(deco_tv)
-    objects["wall_clock"] = decorated(deco_clock)
-    objects["wall_poster"] = decorated(deco_poster)
-    for j in JOINS:
-        objects["wall_board_" + j] = wall_strip(j, board_strip)
-        objects["entrance_" + j] = wall_strip(j, entrance_strip)
-        objects["entrance_s_" + j] = wall_strip(j, entrance_south_strip, south=True)
-        objects["boss_door_" + j] = wall_strip(j, boss_strip(False))
-        objects["boss_door_open_" + j] = wall_strip(j, boss_strip(True))
-        objects["desk_" + j] = prop_desk(j, deco_papers)
-        objects["desk_b_" + j] = prop_desk(j, deco_lamp)
-        objects["desk_pc_" + j] = prop_desk(j, deco_pc(screen_idle))
-        objects["pc_" + j] = prop_desk(j, deco_quiz_pc)
-        objects["pc_done_" + j] = prop_desk(j, deco_pc(screen_done))
-        objects["boss_" + j] = prop_desk(j, deco_boss)
-        objects["table_" + j] = prop_table(j)
-        objects["bench_" + j] = prop_bench(j)
-        objects["counter_" + j] = prop_counter(j)
-        objects["sofa_" + j] = prop_sofa(j)
-        objects["rack_" + j] = prop_rack(j)
-        for n in range(3):
-            objects["shelf_%s_%d" % (j, n)] = prop_shelf(j, n)
-    objects["coffee"] = prop_coffee()
-    objects["office_chair"] = office_chair("#3f6f9f")
-    objects["armchair"] = armchair("#3d8b85")
-    objects["plant"] = prop_plant(0)
-    objects["plant_b"] = prop_plant(1)
-    objects["vending"] = prop_vending()
-    objects["water"] = prop_water()
-    objects["locker"] = prop_locker()
-    objects["printer"] = prop_printer()
-    objects["bin"] = prop_bin()
-
+    for theme, prefix in ((CAMPUS_THEME, ""), (LAB_THEME, "lab/")):
+        apply_theme(theme)
+        objects.update({prefix + name: tile for name, tile in themed_objects().items()})
+    apply_theme(CAMPUS_THEME)
     tiles["void_0"] = void_floor(3)
     tiles["void_edge"] = void_floor(3, edge=True)
     for style in RUGS:
@@ -1666,11 +2017,21 @@ def build_tiles():
     for j in JOINS:
         objects["espresso_" + j] = prop_espresso(j)
         objects["planter_" + j] = prop_planter(j)
+        objects["labbench_" + j] = lab_bench(j, 0)
+        objects["labbench_b_" + j] = lab_bench(j, 1)
+        objects["galley_" + j] = galley(j, 0)
+        objects["galley_b_" + j] = galley(j, 1)
+    objects["fume_hood"] = fume_hood()
+    objects["sample_fridge"] = sample_fridge()
+    objects["specimen_tank"] = specimen_tank()
+    objects["sleep_pod"] = sleep_pod()
+    objects["holo_table"] = holo_table()
+    objects["crates"] = crates()
 
     # a soft floor shadow for every prop (walls and railings shade the floor in other ways)
     shadows = {}
     for name, obj in objects.items():
-        if not name.startswith(("wall_", "entrance", "boss_door", "rail_")):
+        if not name.split("/")[-1].startswith(("wall_", "entrance", "boss_door", "rail_")):
             shadows[name] = shadow_of(obj)
 
     grid([t.img for t in tiles.values()], T, T).save(OUT / "tiles.png")

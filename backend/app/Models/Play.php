@@ -14,6 +14,7 @@ use Illuminate\Support\Str;
  * @property int $id
  * @property int $user_id
  * @property int $deck_id
+ * @property string $map
  * @property string $token
  * @property string $status
  * @property int $correct
@@ -27,7 +28,7 @@ class Play extends Model
     public const PLAYING = 'playing';
     public const FINISHED = 'finished';
 
-    protected $fillable = ['user_id', 'deck_id', 'token', 'status', 'correct', 'total', 'stars', 'results', 'finished_at'];
+    protected $fillable = ['user_id', 'deck_id', 'map', 'token', 'status', 'correct', 'total', 'stars', 'results', 'finished_at'];
 
     protected $hidden = ['token'];
 
@@ -60,6 +61,12 @@ class Play extends Model
     public function scopeFinished(Builder $query): void
     {
         $query->where('status', self::FINISHED);
+    }
+
+    /** The map's name in the current language. */
+    public function mapName(): string
+    {
+        return __('app.maps.'.$this->map.'.name');
     }
 
     public function isFinished(): bool

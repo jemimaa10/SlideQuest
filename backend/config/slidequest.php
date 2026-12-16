@@ -27,6 +27,14 @@ return [
     // Slides are sent to the extractor in chunks of about this many characters.
     'chunk_chars' => 6000,
 
+    // The maps a deck can be played in: id (the game's data/maps/<id>.json) =>
+    // preview picture. Names and descriptions are in lang/*/app.php, "maps".
+    'maps' => [
+        'cs_building' => ['image' => 'img/maps/cs_building.jpg'],
+        'science_lab' => ['image' => 'img/maps/science_lab.jpg'],
+    ],
+    'default_map' => 'cs_building',
+
     // Upload limit in kilobytes.
     'max_upload_kb' => 40960, // keep at or below PHP's upload_max_filesize (40M in XAMPP)
 ];

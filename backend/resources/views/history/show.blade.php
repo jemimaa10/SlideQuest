@@ -13,12 +13,14 @@
         <x-stars :count="$play->stars" size="lg" />
         <h1>{{ $play->deck->title }}</h1>
         <p class="big-score">{{ $play->correct }} / {{ $play->total }} <span class="muted">({{ $play->percent() }}%)</span></p>
-        <p class="muted small">{{ __('app.history.played_on', ['date' => $play->finished_at->translatedFormat('l, d F Y H:i')]) }}</p>
+        <p class="muted small">{{ __('app.history.played_on', ['date' => $play->finished_at->translatedFormat('l, d F Y H:i')]) }} · {{ $play->mapName() }}</p>
         <div class="row center-row">
             <form method="post" action="{{ route('plays.store', $play->deck) }}">
                 @csrf
+                <input type="hidden" name="map" value="{{ $play->map }}">
                 <button class="button button-play">↻ {{ __('app.history.play_again') }}</button>
             </form>
+            <a class="button" href="{{ route('plays.create', $play->deck) }}">{{ __('app.history.other_map') }}</a>
             <a class="button" href="{{ route('decks.show', $play->deck) }}">{{ __('app.history.open_deck') }}</a>
         </div>
     </section>
