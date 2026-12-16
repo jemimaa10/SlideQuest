@@ -10,14 +10,28 @@
             <a href="{{ route('decks.show', $play->deck) }}">&larr; {{ $play->deck->title }}</a>
             <p class="muted small">{{ __('app.play.how') }}</p>
         </div>
-        <a id="result-link" class="button button-play hidden" href="{{ route('history.show', $play) }}">{{ __('app.play.see_result') }} &rarr;</a>
+        <div class="row play-actions">
+            @if ($gameBuilt)
+                <button type="button" class="button" data-fullscreen>&#x26F6; {{ __('app.play.fullscreen') }}</button>
+            @endif
+            <a id="result-link" class="button button-play hidden" href="{{ route('history.show', $play) }}">{{ __('app.play.see_result') }} &rarr;</a>
+        </div>
     </div>
 
     @if ($gameBuilt)
-        <div class="game-frame">
+        <div class="game-frame" id="game-frame">
             <iframe id="game" src="{{ $gameUrl }}" title="SlideQuest" allow="autoplay; fullscreen"></iframe>
+            <button type="button" class="exit-full" data-fullscreen-exit>&times; {{ __('app.play.exit_fullscreen') }}</button>
+            {{-- phones held upright: the game needs landscape --}}
+            <div class="rotate-hint">
+                <div class="rotate-phone" aria-hidden="true"></div>
+                <strong>{{ __('app.play.rotate') }}</strong>
+                <p>{{ __('app.play.rotate_hint') }}</p>
+                <button type="button" class="button button-play" data-fullscreen>&#x26F6; {{ __('app.play.fullscreen') }}</button>
+            </div>
         </div>
-        <p class="muted small center">{{ __('app.play.controls') }}</p>
+        <p class="muted small center only-mouse">{{ __('app.play.controls') }}</p>
+        <p class="muted small center only-touch">{{ __('app.play.controls_touch') }}</p>
     @else
         <section class="card center">
             <h2>{{ __('app.play.not_built') }}</h2>
@@ -33,5 +47,50 @@
             if (event.data.history_url) link.href = event.data.history_url;
             link.classList.remove('hidden');
         });
+
+        // Full screen. Phones and tablets get the game alone on the screen, turned to landscape where the
+        // browser allows it. iPhone Safari cannot make a page element full screen, so there the frame just
+        // covers the whole page instead.
+        (function () {
+            const frame = document.getElementById('game-frame');
+            if (!frame) return;
+            const game = document.getElementById('game');
+            const realFull = () => document.fullscreenElement || document.webkitFullscreenElement;
+
+            function setFull(on) {
+                frame.classList.toggle('is-full', on);
+                document.body.classList.toggle('game-full', on);
+                game.focus();
+            }
+
+            async function enter() {
+                const request = frame.requestFullscreen || frame.webkitRequestFullscreen;
+                if (request) {
+                    try {
+                        await request.call(frame);
+                    } catch (e) {
+                        setFull(true);
+                        return;
+                    }
+                    setFull(true);
+                    try { await screen.orientation.lock('landscape'); } catch (e) { /* not every browser allows it */ }
+                } else {
+                    setFull(true);
+                }
+            }
+
+            function exit() {
+                if (realFull()) {
+                    (document.exitFullscreen || document.webkitExitFullscreen).call(document);
+                }
+                setFull(false);
+            }
+
+            const sync = () => { if (!realFull()) setFull(false); };
+            document.addEventListener('fullscreenchange', sync);
+            document.addEventListener('webkitfullscreenchange', sync);
+            document.querySelectorAll('[data-fullscreen]').forEach((b) => b.addEventListener('click', enter));
+            document.querySelector('[data-fullscreen-exit]').addEventListener('click', exit);
+        })();
     </script>
 @endsection
