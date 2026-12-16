@@ -1,0 +1,21 @@
+# Only backend/ goes into the image (the game's web build is in backend/public/game).
+.git
+.godot
+assets
+data
+scenes
+scripts
+tools
+docs
+*.import
+backend/vendor
+backend/node_modules
+backend/.env
+backend/database/*.sqlite
+backend/storage/app/*
+backend/storage/logs/*
+backend/storage/framework/cache/*
+backend/storage/framework/sessions/*
+backend/storage/framework/views/*
+backend/bootstrap/cache/*.php
+backend/.phpunit.cache

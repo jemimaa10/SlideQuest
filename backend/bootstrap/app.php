@@ -12,6 +12,8 @@ return Application::configure(basePath: dirname(__DIR__))
         health: '/up',
     )
     ->withMiddleware(function (Middleware $middleware): void {
+        // behind Railway's (or any host's) HTTPS proxy: trust it, so links come out as https
+        $middleware->trustProxies(at: '*');
         $middleware->web(append: [\App\Http\Middleware\SetLocale::class]);
         $middleware->alias(['owner' => \App\Http\Middleware\EnsureOwner::class]);
         $middleware->redirectGuestsTo(fn () => route('login'));

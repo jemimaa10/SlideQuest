@@ -2,8 +2,6 @@
 .godot/
 /android/
 
-# Web build of the game (tools/export_web.cmd)
-/backend/public/game/
 
 # Floor previews from tools/make_map.py --preview
 /tools/previews/

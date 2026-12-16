@@ -1,0 +1,14 @@
+{
+	frankenphp
+	admin off
+	auto_https off
+}
+
+# Railway puts HTTPS in front and tells us the port in $PORT.
+:{$PORT:8080} {
+	root * /app/public
+	encode zstd gzip
+	# the game's engine (index.wasm) is big and rarely changes: let browsers keep it
+	header /game/* Cache-Control "public, max-age=86400"
+	php_server
+}

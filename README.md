@@ -50,7 +50,11 @@ Buka http://127.0.0.1:8000 dan login dengan `demo` / `password` (atau daftar aku
 
 ## Kalau ada yang diubah
 
-- Kode game diubah: jalankan lagi `tools\export_web.cmd`.
+- Kode game diubah: jalankan lagi `tools\export_web.cmd` (hasilnya di `backend/public/game` ikut di-commit, supaya ikut ter-deploy).
 - `.env` diubah: matikan `queue:work` (Ctrl + C) lalu jalankan lagi.
 - Ambil versi terbaru dari GitHub: `git pull`, lalu `php artisan migrate` di `backend`
   dan `tools\export_web.cmd`.
+
+## Online (Railway)
+
+Langkah deploy gratis ke Railway ada di [docs/DEPLOY-RAILWAY.md](docs/DEPLOY-RAILWAY.md).
