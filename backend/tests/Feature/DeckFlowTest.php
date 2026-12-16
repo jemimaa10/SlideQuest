@@ -63,10 +63,10 @@ class DeckFlowTest extends TestCase
         $this->get("/decks/{$deck->id}")->assertOk()->assertSee('Push')->assertSee('Save and play');
     }
 
-    public function test_rejects_files_that_are_not_pptx(): void
+    public function test_rejects_files_that_are_not_pptx_or_pdf(): void
     {
         $this->actingAs($this->user)
-            ->post('/decks', ['deck' => UploadedFile::fake()->create('slides.pdf', 10)])
+            ->post('/decks', ['deck' => UploadedFile::fake()->create('slides.ppt', 10)])
             ->assertSessionHasErrors('deck');
         $this->assertSame(0, Deck::count());
     }

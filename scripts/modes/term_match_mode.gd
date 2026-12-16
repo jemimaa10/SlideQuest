@@ -20,7 +20,7 @@ var _defs_box: VBoxContainer
 
 
 func instructions() -> String:
-	return "Tap a term, then its definition. Wrong pairs cost %d seconds." % int(PENALTY)
+	return tr("Tap a term, then its definition. Wrong pairs cost %d seconds.") % int(PENALTY)
 
 
 func start(data: Dictionary) -> void:

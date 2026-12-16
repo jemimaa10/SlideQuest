@@ -11,6 +11,9 @@
 
     <section class="card result-hero">
         <x-stars :count="$play->stars" size="lg" />
+        @if ($play->practice)
+            <p><span class="badge badge-review">{{ __('app.practice.badge') }}</span></p>
+        @endif
         <h1>{{ $play->deck->title }}</h1>
         <p class="big-score">{{ $play->correct }} / {{ $play->total }} <span class="muted">({{ $play->percent() }}%)</span></p>
         <p class="muted small">{{ __('app.history.played_on', ['date' => $play->finished_at->translatedFormat('l, d F Y H:i')]) }} · {{ $play->mapName() }}</p>
@@ -24,6 +27,27 @@
             <a class="button" href="{{ route('decks.show', $play->deck) }}">{{ __('app.history.open_deck') }}</a>
         </div>
     </section>
+
+    @php $misses = $play->misses(); @endphp
+    @if ($misses !== [])
+        <section class="card practice-card">
+            <div class="row between">
+                <div>
+                    <h2>{{ __('app.practice.title') }}</h2>
+                    <p class="muted small">{{ __('app.practice.intro', ['slides' => implode(', ', $play->missedSlides())]) }}</p>
+                </div>
+                <form method="post" action="{{ route('plays.practice', $play) }}">
+                    @csrf
+                    <button class="button button-play">🎯 {{ __('app.practice.start') }}</button>
+                </form>
+            </div>
+            <ul class="misses">
+                @foreach (array_slice($misses, 0, 12) as $miss)
+                    <li>{{ $miss['text'] }} <span class="muted small">· {{ __('app.practice.slide', ['n' => $miss['slide']]) }}</span></li>
+                @endforeach
+            </ul>
+        </section>
+    @endif
 
     <section class="card">
         <h2>{{ __('app.history.per_computer') }}</h2>

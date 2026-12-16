@@ -4,6 +4,7 @@ namespace App\Models;
 
 use Database\Factories\UserFactory;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
+use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Foundation\Auth\User as Authenticatable;
@@ -32,6 +33,7 @@ class User extends Authenticatable
         return [
             'email_verified_at' => 'datetime',
             'password' => 'hashed',
+            'is_admin' => 'boolean',
         ];
     }
 
@@ -45,6 +47,12 @@ class User extends Authenticatable
     public function decks(): HasMany
     {
         return $this->hasMany(Deck::class);
+    }
+
+    /** Many-to-many: decks other people shared that this user joined. */
+    public function sharedDecks(): BelongsToMany
+    {
+        return $this->belongsToMany(Deck::class)->withTimestamps();
     }
 
     /** One-to-many: every game this user started. */

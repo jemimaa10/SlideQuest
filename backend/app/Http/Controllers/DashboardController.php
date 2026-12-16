@@ -22,6 +22,7 @@ class DashboardController extends Controller
             ],
             'decks' => $user->decks()->with('lastPlay')->latest()->take(5)->get(),
             'plays' => $user->plays()->finished()->with('deck')->latest('finished_at')->take(5)->get(),
+            'shared' => $user->sharedDecks()->whereNotNull('share_code')->with('user:id,name')->latest('deck_user.created_at')->take(5)->get(),
         ]);
     }
 }

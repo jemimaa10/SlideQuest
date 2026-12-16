@@ -23,7 +23,7 @@ var _fall: Tween
 
 
 func instructions() -> String:
-	return "Send each card to the right bin before it lands. Keys 1-%d work too." % _bins.size()
+	return tr("Send each card to the right bin before it lands. Keys 1-%d work too.") % _bins.size()
 
 
 func start(data: Dictionary) -> void:
@@ -83,7 +83,7 @@ func _next_card() -> void:
 	_card.text = str(_items[_index].text)
 	_card.modulate = Color.WHITE
 	_card.position.y = 0
-	_status.text = "Card %d of %d" % [_index + 1, _items.size()]
+	_status.text = tr("Card %d of %d") % [_index + 1, _items.size()]
 	_active = true
 	_fall = create_tween()
 	_fall.tween_property(_card, "position:y", DROP_HEIGHT, _fall_time)
@@ -118,12 +118,12 @@ func _resolve(choice: int) -> void:
 	if choice == _bins.find(item.bin):
 		_correct += 1
 		_card.modulate = COLOR_OK
-		_status.text = "Right: %s" % item.bin
+		_status.text = tr("Right: %s") % item.bin
 		sfx("correct")
 	else:
 		_card.modulate = COLOR_BAD
-		var reason := "Too slow!" if choice == -1 else "Wrong bin."
-		_status.text = "%s It goes in %s." % [reason, item.bin]
+		var reason := tr("Too slow!") if choice == -1 else tr("Wrong bin.")
+		_status.text = tr("%s It goes in %s.") % [reason, item.bin]
 		_misses.append({"text": "%s -> %s" % [item.text, item.bin], "slide": int(item.get("slide", 0))})
 		sfx("wrong")
 	_index += 1

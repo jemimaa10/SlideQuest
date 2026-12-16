@@ -4,6 +4,7 @@ namespace App\Models;
 
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\HasOne;
 
@@ -13,6 +14,7 @@ use Illuminate\Database\Eloquent\Relations\HasOne;
  *
  * @property int $id
  * @property int|null $user_id
+ * @property string|null $share_code  set while the owner shares the deck
  * @property string $title
  * @property string $original_name
  * @property string $file_path
@@ -34,7 +36,7 @@ class Deck extends Model
     public const FAILED = 'failed';
 
     protected $fillable = [
-        'title', 'original_name', 'file_path', 'status', 'error',
+        'title', 'original_name', 'file_path', 'status', 'error', 'share_code',
         'extractor', 'slides', 'pack', 'warnings',
     ];
 
@@ -53,6 +55,40 @@ class Deck extends Model
     public function user(): BelongsTo
     {
         return $this->belongsTo(User::class);
+    }
+
+    /** Many-to-many: users who joined this deck with its share code (not the owner). */
+    public function members(): BelongsToMany
+    {
+        return $this->belongsToMany(User::class)->withTimestamps();
+    }
+
+    public function isOwnedBy(?User $user): bool
+    {
+        return $user !== null && $this->user_id === $user->id;
+    }
+
+    /** The owner, or someone who joined it while it was shared. */
+    public function canBePlayedBy(?User $user): bool
+    {
+        return $this->isOwnedBy($user)
+            || ($user !== null && $this->share_code !== null && $this->members()->whereKey($user->id)->exists());
+    }
+
+    /**
+     * Best finished game per player (practice games left out), best first.
+     *
+     * @return \Illuminate\Support\Collection<int, Play>
+     */
+    public function leaderboard(int $limit = 10)
+    {
+        return $this->plays()->finished()->where('practice', false)->where('total', '>', 0)
+            ->with('user:id,name,username,avatar')
+            ->get()
+            ->sortByDesc(fn (Play $p) => [$p->correct / $p->total, -$p->finished_at->timestamp])
+            ->unique('user_id')
+            ->take($limit)
+            ->values();
     }
 
     /** One-to-many: every game played on this deck. */

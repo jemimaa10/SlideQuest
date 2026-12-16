@@ -391,17 +391,23 @@ CAMPUS_ESCALATORS = [
 
 CAMPUS_NPCS = [
     {"room": "Lobby", "sprite": 0, "name": "Receptionist",
-     "line": "Welcome! Four computers are spread over three floors; take the escalators in the atrium. Then the Exam Hall on 3F opens. Press M for the map."},
+     "line": "Welcome! Four computers are spread over three floors; take the escalators in the atrium. Then the Exam Hall on 3F opens. Press M for the map.",
+             "line_id": "Selamat datang! Ada empat komputer di tiga lantai; naik escalator di atrium. Setelah itu Ruang Ujian di 3F terbuka. Tekan M untuk melihat peta."},
     {"room": "Library", "sprite": 1, "name": "Librarian",
-     "line": "Quiet please... the computer by the south shelves matches terms with their meanings."},
+     "line": "Quiet please... the computer by the south shelves matches terms with their meanings.",
+             "line_id": "Ssst, jangan berisik... komputer di dekat rak selatan mencocokkan istilah dengan artinya."},
     {"room": "Lounge", "sprite": 2, "name": "Student",
-     "line": "I always review the slides it tells me to. The boss is way easier after."},
+     "line": "I always review the slides it tells me to. The boss is way easier after.",
+             "line_id": "Aku selalu pelajari slide yang disarankan. Boss-nya jadi jauh lebih gampang."},
     {"room": "Server Room", "sprite": 3, "name": "IT Staff",
-     "line": "Careful with the cables. That terminal sorts things into the right bins."},
+     "line": "Careful with the cables. That terminal sorts things into the right bins.",
+             "line_id": "Hati-hati kabelnya. Terminal itu memilah barang ke kotak yang benar."},
     {"room": "Cafe", "sprite": 4, "name": "Barista",
-     "line": "Coffee's on the house for anyone who beats the exam boss upstairs."},
+     "line": "Coffee's on the house for anyone who beats the exam boss upstairs.",
+             "line_id": "Kopi gratis buat siapa saja yang mengalahkan boss ujian di atas."},
     {"room": "Classroom", "sprite": 5, "name": "Professor",
-     "line": "Put the steps in the right order on my computer, and you'll be ready for the exam."},
+     "line": "Put the steps in the right order on my computer, and you'll be ready for the exam.",
+             "line_id": "Urutkan langkah-langkahnya dengan benar di komputerku, dan kamu siap untuk ujian."},
 ]
 
 # students walking round: each starts in its room and wanders there and to the rooms next door
@@ -433,6 +439,21 @@ CAMPUS_WALKER_LINES = [
     "The roof garden is so nice in the afternoon.",
     "Sort It Out gets faster and faster. Don't panic.",
     "Have you seen my notes? I think I left them in the library.",
+]
+
+CAMPUS_WALKER_LINES_ID = [
+    "Escalator-nya di atrium. Naik ke 2F, lalu naik lagi ke 3F.",
+    "Katanya Ruang Ujian baru terbuka kalau keempat komputer sudah selesai.",
+    "Tekan M untuk peta. Kiri dan kanan untuk lantai lain.",
+    "Aku selalu salah urutan di Order Up... baca slide-nya dua kali!",
+    "Kafe di lantai dasar punya kopi paling enak sekampus.",
+    "Sudah belajar slide-nya? Boss-nya menanyakan semuanya.",
+    "Ruang server di 3F dingin banget. Bawa jaket.",
+    "Tips Term Match: baca definisinya dulu, baru cari istilahnya.",
+    "Maaf, aku telat masuk kelas!",
+    "Taman atap enak banget kalau sore.",
+    "Sort It Out makin lama makin cepat. Jangan panik.",
+    "Lihat catatanku nggak? Kayaknya ketinggalan di perpustakaan.",
 ]
 
 CAMPUS_RUGS = [
@@ -707,17 +728,23 @@ def science_lab():
         "levels": lambda: [lab_floor()],
         "npcs": [
             {"room": "Main Hall", "sprite": 0, "name": "Station Guide",
-             "line": "Welcome aboard! Four lab computers hold today's slides. Clear them and the Reactor Core opens. Press M for the map."},
+             "line": "Welcome aboard! Four lab computers hold today's slides. Clear them and the Reactor Core opens. Press M for the map.",
+             "line_id": "Selamat datang di stasiun! Empat komputer lab berisi slide hari ini. Selesaikan semuanya dan Inti Reaktor terbuka. Tekan M untuk peta."},
             {"room": "Bio Lab", "sprite": 5, "name": "Dr. Rahma",
-             "line": "My terminal matches terms with their meanings. Read the definition first."},
+             "line": "My terminal matches terms with their meanings. Read the definition first.",
+             "line_id": "Terminalku mencocokkan istilah dengan artinya. Baca definisinya dulu."},
             {"room": "Chem Lab", "sprite": 1, "name": "Lab Assistant",
-             "line": "Mind the fume hoods. The computer here wants the steps in the right order."},
+             "line": "Mind the fume hoods. The computer here wants the steps in the right order.",
+             "line_id": "Awas lemari asam. Komputer di sini minta langkah-langkahnya diurutkan dengan benar."},
             {"room": "Control Room", "sprite": 3, "name": "Engineer",
-             "line": "The quiz terminal is between the servers. Don't touch the red buttons."},
+             "line": "The quiz terminal is between the servers. Don't touch the red buttons.",
+             "line_id": "Terminal kuisnya ada di antara server. Jangan sentuh tombol merah."},
             {"room": "Mess Hall", "sprite": 4, "name": "Chef",
-             "line": "Space noodles again today. Eat up, the reactor boss is tough."},
+             "line": "Space noodles again today. Eat up, the reactor boss is tough.",
+             "line_id": "Mi luar angkasa lagi hari ini. Makan yang banyak, boss reaktor itu kuat."},
             {"room": "Crew Quarters", "sprite": 2, "name": "Intern",
-             "line": "I sleep in pod three. Storage has a computer that sorts things into bins."},
+             "line": "I sleep in pod three. Storage has a computer that sorts things into bins.",
+             "line_id": "Aku tidur di kapsul tiga. Di gudang ada komputer yang memilah barang ke kotak."},
         ],
         "walkers": [
             {"level": 0, "room": "Main Hall", "name": "Arka"},
@@ -727,6 +754,15 @@ def science_lab():
             {"level": 0, "room": "Mess Hall", "name": "Wulan"},
             {"level": 0, "room": "Control Room", "name": "Galih"},
             {"level": 0, "room": "Crew Quarters", "name": "Rara"},
+        ],
+        "walker_lines_id": [
+            "Sudah lihat Bumi dari jendela atas? Indah banget.",
+            "Inti Reaktor baru terbuka kalau keempat terminal sudah selesai.",
+            "Aku menumpahkan cairan hijau di Lab Biologi. Jangan bilang siapa-siapa.",
+            "Mesin kopi di ruang makan adalah barang paling penting di stasiun ini.",
+            "Sort It Out di gudang makin lama makin cepat.",
+            "Tekan M untuk melihat seluruh stasiun.",
+            "Pelajari slide-nya dua kali, boss reaktor menanyakan semuanya.",
         ],
         "walker_lines": [
             "Did you see Earth from the top windows? Beautiful.",
@@ -747,6 +783,7 @@ def campus():
         "levels": lambda: [ground_floor(), second_floor(), third_floor()],
         "escalators": CAMPUS_ESCALATORS, "npcs": CAMPUS_NPCS, "rugs": CAMPUS_RUGS,
         "walkers": CAMPUS_WALKERS, "walker_lines": CAMPUS_WALKER_LINES,
+        "walker_lines_id": CAMPUS_WALKER_LINES_ID,
     }
 
 
@@ -770,6 +807,7 @@ def build(spec):
         "rugs": spec.get("rugs", []),
         "walkers": spec.get("walkers", []),
         "walker_lines": spec.get("walker_lines", []),
+        "walker_lines_id": spec.get("walker_lines_id", []),
     }
     for key in ("theme", "lighting"):
         if key in spec:

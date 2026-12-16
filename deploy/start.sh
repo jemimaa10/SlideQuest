@@ -24,6 +24,10 @@ php artisan migrate --force
 if [ "$SEED_DEMO" = "true" ]; then
     php artisan db:seed --force
 fi
+# the account with this email (or username) gets the admin page, once it exists
+if [ -n "$ADMIN_EMAIL" ]; then
+    php artisan slidequest:admin "$ADMIN_EMAIL" --quiet-missing
+fi
 php artisan config:cache
 php artisan route:cache
 php artisan view:cache

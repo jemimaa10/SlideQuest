@@ -18,12 +18,15 @@ class DeckPipeline
     public function __construct(
         private PptxParser $parser,
         private SlideCleaner $cleaner,
+        private PdfParser $pdfParser,
     ) {
     }
 
     public function run(Deck $deck): void
     {
-        $slides = $this->parser->parse(Storage::disk('local')->path($deck->file_path));
+        $path = Storage::disk('local')->path($deck->file_path);
+        $isPdf = strtolower(pathinfo($deck->original_name ?: $path, PATHINFO_EXTENSION)) === 'pdf';
+        $slides = $isPdf ? $this->pdfParser->parse($path) : $this->parser->parse($path);
         $content = $this->cleaner->clean($slides);
         if ($content === []) {
             throw new PipelineException('No slides with text were found. Slides that are only pictures are skipped.');

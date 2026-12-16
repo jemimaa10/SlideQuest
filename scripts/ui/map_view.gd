@@ -55,8 +55,8 @@ func _draw() -> void:
 	if main == null:
 		return
 	var font := get_theme_default_font()
-	_text(font, Vector2(size.x / 2.0, 20), "Campus map  -  %s" % main.map.get("name", ""), 15, TEXT)
-	_text(font, Vector2(size.x / 2.0, 34), "M or Esc to close  ·  left / right: other floors", 10, DIM)
+	_text(font, Vector2(size.x / 2.0, 20), tr("Campus map  -  %s") % tr(str(main.map.get("name", ""))), 15, TEXT)
+	_text(font, Vector2(size.x / 2.0, 34), tr("M or Esc to close  ·  left / right: other floors"), 10, DIM)
 
 	# floor tabs, with how many computers still wait on each
 	var waiting := {}
@@ -73,7 +73,7 @@ func _draw() -> void:
 		draw_rect(tab, Color("#d9a866") if on else Color(1, 1, 1, 0.08))
 		var label: String = main.levels[i].short + ("  (%d)" % waiting[i] if waiting.has(i) else "")
 		if i == main.current_level:
-			label += "  (you)"
+			label += "  " + tr("(you)")
 		draw_string(font, tab.position + Vector2(0, 13), label, HORIZONTAL_ALIGNMENT_CENTER, tab_w, 10, Color("#2a1a20") if on else TEXT)
 
 	var floor_rect: Rect2i = main.levels[shown_level].rect
@@ -89,7 +89,7 @@ func _draw() -> void:
 
 	for room in main.rooms:
 		if room.level == shown_level:
-			_text(font, to_map.call(room.label) + Vector2(0, 3), room.name, 9, Color.WHITE)
+			_text(font, to_map.call(room.label) + Vector2(0, 3), tr(room.name), 9, Color.WHITE)
 
 	for blip in main.blips():
 		if blip.level != shown_level:
@@ -102,13 +102,13 @@ func _draw() -> void:
 		Radar.draw_arrow(self, to_map.call(main.player_tile()), main.facing, 7.0)
 
 	var legend := [
-		[main.BLIP_TODO, "Computer to use"],
-		[main.BLIP_DONE, "Done"],
-		[main.BLIP_BOSS, "Exam Hall (boss)"],
-		[main.BLIP_LOCKED, "Locked"],
+		[main.BLIP_TODO, tr("Computer to use")],
+		[main.BLIP_DONE, tr("Done")],
+		[main.BLIP_BOSS, tr("Boss room")],
+		[main.BLIP_LOCKED, tr("Locked")],
 	]
 	var gap := 22.0
-	var width := font.get_string_size("You", HORIZONTAL_ALIGNMENT_LEFT, -1, 10).x + 10.0
+	var width := font.get_string_size(tr("You"), HORIZONTAL_ALIGNMENT_LEFT, -1, 10).x + 10.0
 	for entry in legend:
 		width += 8.0 + font.get_string_size(entry[1], HORIZONTAL_ALIGNMENT_LEFT, -1, 10).x + gap
 	var x := (size.x - width) / 2.0
@@ -119,7 +119,7 @@ func _draw() -> void:
 		draw_string(font, Vector2(x + 8, y), entry[1], HORIZONTAL_ALIGNMENT_LEFT, -1, 10, TEXT)
 		x += 8.0 + font.get_string_size(entry[1], HORIZONTAL_ALIGNMENT_LEFT, -1, 10).x + gap
 	Radar.draw_arrow(self, Vector2(x, y - 4), Vector2.UP, 6.0)
-	draw_string(font, Vector2(x + 10, y), "You", HORIZONTAL_ALIGNMENT_LEFT, -1, 10, TEXT)
+	draw_string(font, Vector2(x + 10, y), tr("You"), HORIZONTAL_ALIGNMENT_LEFT, -1, 10, TEXT)
 
 
 func _text(font: Font, center: Vector2, text: String, size_px: int, color: Color) -> void:

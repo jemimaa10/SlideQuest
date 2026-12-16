@@ -203,13 +203,30 @@ deck instead of failing it, unless every part failed.
 | Migrations & Eloquent ORM | `database/migrations/` (create tables, add columns, foreign keys, a data change in `..._add_user_to_decks_table`); models `User`, `Profile`, `Deck`, `Play` with casts, a scope (`Play::finished()`), a `creating` hook and `withCount` / `paginate` queries |
 | One-to-one | `User::profile()` hasOne `Profile`, `Profile::user()` belongsTo; `Deck::lastPlay()` hasOne of many |
 | One-to-many | `User::decks()`, `User::plays()`, `Deck::plays()` hasMany, with the belongsTo on the other side |
+| Many-to-many | Sharing a deck: `Deck::members()` / `User::sharedDecks()` belongsToMany through the `deck_user` pivot (with timestamps), `attach` / `syncWithoutDetaching` / `detach` in `ShareController` |
 | Form processing | Login, register, upload (file), review form with arrays of rows, choosing a map (radio cards), profile, password, deck search/filter (GET) |
 | CRUD | Decks: create (upload), read (list, page), update (review), delete. History: read, delete. Profile: read, update |
 | Validation | Form Requests in `app/Http/Requests/` (`LoginRequest`, `RegisterRequest`, `StoreDeckRequest`, `UpdateDeckRequest`, `UpdateProfileRequest`, `StorePlayRequest` (the map must be one in `config/slidequest.php`), `FinishPlayRequest`), `validateWithBag` for the password, custom messages and attribute names |
 | Localization | `lang/en/app.php`, `lang/id/*.php` (app, auth, pagination, validation); `__()` and `trans_choice()` in views; the ID / EN switch |
 | Session | Flash messages (`with('status')`), the chosen language (`session('locale')`), `regenerate()` on login, `invalidate()` on logout, "keep me logged in", `last_play_id` |
-| Middleware | `app/Http/Middleware/SetLocale.php` (added to the `web` group), `EnsureOwner.php` (alias `owner`, used as `owner:deck` and `owner:play`), plus `auth`, `guest` and `throttle`; registered in `bootstrap/app.php` |
+| Middleware | `app/Http/Middleware/SetLocale.php` (added to the `web` group), `EnsureOwner.php` (alias `owner`, used as `owner:deck` and `owner:play`), `EnsureCanPlay.php` (alias `player`: owner or someone the deck was shared with), `EnsureAdmin.php` (alias `admin`), plus `auth`, `guest` and `throttle`; registered in `bootstrap/app.php` |
 | Authentication | Log in with Google (Laravel Socialite, `Auth/GoogleController`: new accounts made, existing emails linked), manual login with `Auth::attempt` on username or email, `Auth::login` after registering, logout, remember me, rate limiting with `RateLimiter`, `current_password` check, hashed passwords |
+
+### More features
+
+- **Sharing**: the owner turns on a share link (`/join/CODE`); people who open it can play
+  the deck (not edit it) and appear on its **leaderboard** (best real game per player).
+- **Practice**: the result page lists what was missed ("see slide N"); "Practise the missed
+  ones" starts a game with only those slides' items (`plays.practice`, `focus_slides`).
+- **Limits**: uploads per user per day and "generate again" per hour (they use the Gemini
+  quota); a reported score must add up, fit the deck, and take at least 45 seconds.
+- **Forgot password**: a reset link by email (`PasswordResetController`, Laravel's password broker).
+- **Admin page** (`/admin`): users, decks, AI use; `php artisan slidequest:admin <email>`.
+- **PDF decks** besides .pptx (`PdfParser`, one page per slide).
+- **The game** follows the website's language (`?lang=id`), has music per map and footsteps
+  (with a Music switch), and a big "Use" button on touch screens.
+- **GitHub Actions** (`.github/workflows/tests.yml`): website tests, map checks and the game
+  selftest on both maps, on every push.
 
 ### Database
 
@@ -218,7 +235,8 @@ deck instead of failing it, unless every part failed.
 | `users` | Account: username, name, email, password |
 | `profiles` | One per user: campus, major, bio, language |
 | `decks` | Uploaded slides, their text and the generated game pack; belongs to a user |
-| `plays` | One per game: map, token, status (`playing` / `finished`), score, stars, per-computer results; belongs to a user and a deck |
+| `deck_user` | Who joined which shared deck (many-to-many pivot) |
+| `plays` | One per game: map, practice and its slides, token, status (`playing` / `finished`), score, stars, per-computer results; belongs to a user and a deck |
 
 ### API (called by the game in the browser)
 

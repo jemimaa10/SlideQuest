@@ -15,7 +15,11 @@ return Application::configure(basePath: dirname(__DIR__))
         // behind Railway's (or any host's) HTTPS proxy: trust it, so links come out as https
         $middleware->trustProxies(at: '*');
         $middleware->web(append: [\App\Http\Middleware\SetLocale::class]);
-        $middleware->alias(['owner' => \App\Http\Middleware\EnsureOwner::class]);
+        $middleware->alias([
+            'owner' => \App\Http\Middleware\EnsureOwner::class,
+            'player' => \App\Http\Middleware\EnsureCanPlay::class,
+            'admin' => \App\Http\Middleware\EnsureAdmin::class,
+        ]);
         $middleware->redirectGuestsTo(fn () => route('login'));
         $middleware->redirectUsersTo(fn () => route('dashboard'));
     })

@@ -18,6 +18,10 @@ website dan antrean pembuat soal sekaligus, jadi cukup satu service untuk paket 
    | `APP_LOCALE` | `id` |
    | `SEED_DEMO` | `true` kalau mau ada akun `demo` / `password` (hanya untuk demo, hapus setelahnya) |
    | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | opsional, untuk "Masuk dengan Google" (lihat [GOOGLE-LOGIN.md](GOOGLE-LOGIN.md)) |
+   | `ADMIN_EMAIL` | email (atau username) akun kamu: akun itu mendapat halaman **Admin** |
+   | `DEMO_PASSWORD` | kata sandi akun `demo` kalau `SEED_DEMO=true` (jangan pakai `password` di website umum) |
+   | `SLIDEQUEST_DAILY_UPLOADS` | opsional, batas unggahan per orang per hari (bawaan 10) |
+   | `MAIL_...` | opsional, supaya "Lupa kata sandi" benar-benar mengirim email (lihat [EMAIL.md](EMAIL.md)) |
 
 5. **Add Volume** (klik kanan service, atau Settings), dengan mount path **`/data`**.
    Database, PPT yang diunggah, dan app key disimpan di sini, jadi tidak hilang saat deploy ulang.

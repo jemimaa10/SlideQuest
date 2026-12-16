@@ -44,7 +44,7 @@ func start(data: Dictionary) -> void:
 func _load_sequence() -> void:
 	var seq: Dictionary = _sequences[_seq_index]
 	var steps: Array = seq.steps
-	_title.text = "Put in order: %s" % seq.title
+	_title.text = tr("Put in order: %s") % seq.title
 	_order = steps.duplicate()
 	while _order == steps:
 		_order.shuffle()
@@ -53,7 +53,7 @@ func _load_sequence() -> void:
 	_checked_once = false
 	_locked = false
 	_check.disabled = false
-	_status.text = "Sequence %d of %d" % [_seq_index + 1, _sequences.size()]
+	_status.text = tr("Sequence %d of %d") % [_seq_index + 1, _sequences.size()]
 	_draw_rows()
 
 
@@ -111,13 +111,13 @@ func _on_check() -> void:
 	if right < steps.size():
 		sfx("wrong")
 		shake()
-		_status.text = "%d of %d in the right place. Keep swapping." % [right, steps.size()]
+		_status.text = tr("%d of %d in the right place. Keep swapping.") % [right, steps.size()]
 		return
 
 	sfx("correct")
 	_locked = true
 	_check.disabled = true
-	_status.text = "In order after %d swap%s!" % [_swaps, "" if _swaps == 1 else "s"]
+	_status.text = tr("In order after 1 swap!") if _swaps == 1 else tr("In order after %d swaps!") % _swaps
 	await get_tree().create_timer(0.9).timeout
 	if not is_inside_tree():
 		return

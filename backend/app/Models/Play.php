@@ -28,7 +28,7 @@ class Play extends Model
     public const PLAYING = 'playing';
     public const FINISHED = 'finished';
 
-    protected $fillable = ['user_id', 'deck_id', 'map', 'token', 'status', 'correct', 'total', 'stars', 'results', 'finished_at'];
+    protected $fillable = ['user_id', 'deck_id', 'map', 'practice', 'focus_slides', 'token', 'status', 'correct', 'total', 'stars', 'results', 'finished_at'];
 
     protected $hidden = ['token'];
 
@@ -36,6 +36,8 @@ class Play extends Model
     {
         return [
             'results' => 'array',
+            'practice' => 'boolean',
+            'focus_slides' => 'array',
             'finished_at' => 'datetime',
         ];
     }
@@ -61,6 +63,44 @@ class Play extends Model
     public function scopeFinished(Builder $query): void
     {
         $query->where('status', self::FINISHED);
+    }
+
+    /**
+     * Slides with something the player got wrong, from the per-computer results.
+     *
+     * @return list<int>
+     */
+    public function missedSlides(): array
+    {
+        $slides = [];
+        foreach ($this->results ?? [] as $row) {
+            foreach ($row['missed'] ?? [] as $miss) {
+                if (isset($miss['slide']) && (int) $miss['slide'] > 0) {
+                    $slides[] = (int) $miss['slide'];
+                }
+            }
+        }
+        $slides = array_values(array_unique($slides));
+        sort($slides);
+
+        return $slides;
+    }
+
+    /**
+     * What was missed, for the review list: [{text, slide}].
+     *
+     * @return list<array{text: string, slide: int}>
+     */
+    public function misses(): array
+    {
+        $misses = [];
+        foreach ($this->results ?? [] as $row) {
+            foreach ($row['missed'] ?? [] as $miss) {
+                $misses[] = ['text' => (string) ($miss['text'] ?? ''), 'slide' => (int) ($miss['slide'] ?? 0)];
+            }
+        }
+
+        return $misses;
     }
 
     /** The map's name in the current language. */

@@ -84,7 +84,7 @@ static func definition_questions(pack: Dictionary) -> Array:
 		var options: Array = [str(item.term)] + others.slice(0, 3)
 		options.shuffle()
 		questions.append({
-			"question": "Which term fits this definition?\n\"%s\"" % item.definition,
+			"question": TranslationServer.translate("Which term fits this definition?") + "\n\"%s\"" % item.definition,
 			"answer": str(item.term),
 			"options": options,
 			"slide": int(item.get("slide", 0)),

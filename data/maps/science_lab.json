@@ -122,37 +122,43 @@
    "room": "Main Hall",
    "sprite": 0,
    "name": "Station Guide",
-   "line": "Welcome aboard! Four lab computers hold today's slides. Clear them and the Reactor Core opens. Press M for the map."
+   "line": "Welcome aboard! Four lab computers hold today's slides. Clear them and the Reactor Core opens. Press M for the map.",
+   "line_id": "Selamat datang di stasiun! Empat komputer lab berisi slide hari ini. Selesaikan semuanya dan Inti Reaktor terbuka. Tekan M untuk peta."
   },
   {
    "room": "Bio Lab",
    "sprite": 5,
    "name": "Dr. Rahma",
-   "line": "My terminal matches terms with their meanings. Read the definition first."
+   "line": "My terminal matches terms with their meanings. Read the definition first.",
+   "line_id": "Terminalku mencocokkan istilah dengan artinya. Baca definisinya dulu."
   },
   {
    "room": "Chem Lab",
    "sprite": 1,
    "name": "Lab Assistant",
-   "line": "Mind the fume hoods. The computer here wants the steps in the right order."
+   "line": "Mind the fume hoods. The computer here wants the steps in the right order.",
+   "line_id": "Awas lemari asam. Komputer di sini minta langkah-langkahnya diurutkan dengan benar."
   },
   {
    "room": "Control Room",
    "sprite": 3,
    "name": "Engineer",
-   "line": "The quiz terminal is between the servers. Don't touch the red buttons."
+   "line": "The quiz terminal is between the servers. Don't touch the red buttons.",
+   "line_id": "Terminal kuisnya ada di antara server. Jangan sentuh tombol merah."
   },
   {
    "room": "Mess Hall",
    "sprite": 4,
    "name": "Chef",
-   "line": "Space noodles again today. Eat up, the reactor boss is tough."
+   "line": "Space noodles again today. Eat up, the reactor boss is tough.",
+   "line_id": "Mi luar angkasa lagi hari ini. Makan yang banyak, boss reaktor itu kuat."
   },
   {
    "room": "Crew Quarters",
    "sprite": 2,
    "name": "Intern",
-   "line": "I sleep in pod three. Storage has a computer that sorts things into bins."
+   "line": "I sleep in pod three. Storage has a computer that sorts things into bins.",
+   "line_id": "Aku tidur di kapsul tiga. Di gudang ada komputer yang memilah barang ke kotak."
   }
  ],
  "rugs": [],
@@ -201,6 +207,15 @@
   "Sort It Out in Storage gets faster and faster.",
   "Press M to see the whole station.",
   "Study the slides twice, the reactor boss asks about everything."
+ ],
+ "walker_lines_id": [
+  "Sudah lihat Bumi dari jendela atas? Indah banget.",
+  "Inti Reaktor baru terbuka kalau keempat terminal sudah selesai.",
+  "Aku menumpahkan cairan hijau di Lab Biologi. Jangan bilang siapa-siapa.",
+  "Mesin kopi di ruang makan adalah barang paling penting di stasiun ini.",
+  "Sort It Out di gudang makin lama makin cepat.",
+  "Tekan M untuk melihat seluruh stasiun.",
+  "Pelajari slide-nya dua kali, boss reaktor menanyakan semuanya."
  ],
  "theme": "lab",
  "lighting": {

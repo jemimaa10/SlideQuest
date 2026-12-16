@@ -65,4 +65,21 @@
             {{ $decks->links('partials.pagination') }}
         @endif
     </section>
+
+    @if ($shared->isNotEmpty())
+        <section class="card">
+            <h2>{{ __('app.share.shared_with_me') }}</h2>
+            @foreach ($shared as $deck)
+                <div class="mini-row">
+                    <div>
+                        <a href="{{ route('decks.show', $deck) }}"><strong>{{ $deck->title }}</strong></a>
+                        <div class="small muted">{{ __('app.share.from', ['name' => $deck->user->name]) }}</div>
+                    </div>
+                    @if ($deck->isPlayable())
+                        <a class="button button-small button-play" href="{{ route('plays.create', $deck) }}">▶ {{ __('app.play.play') }}</a>
+                    @endif
+                </div>
+            @endforeach
+        </section>
+    @endif
 @endsection

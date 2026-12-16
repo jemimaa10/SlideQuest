@@ -12,7 +12,7 @@ class DatabaseSeeder extends Seeder
     {
         $user = User::firstOrCreate(
             ['username' => 'demo'],
-            ['name' => 'Demo Student', 'email' => 'demo@slidequest.test', 'password' => 'password'],
+            ['name' => 'Demo Student', 'email' => 'demo@slidequest.test', 'password' => env('DEMO_PASSWORD', 'password')],
         );
         $user->profile()->firstOrCreate([], ['institution' => 'BINUS University', 'major' => 'Computer Science', 'locale' => 'id']);
     }

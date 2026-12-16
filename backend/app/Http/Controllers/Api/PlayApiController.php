@@ -18,15 +18,39 @@ class PlayApiController extends Controller
     {
         abort_if($play->isFinished(), 410, 'This game is already finished.');
         $pack = $play->deck->pack ?? [];
+        $items = $pack['items'] ?? [];
+        if ($play->practice && ! empty($play->focus_slides)) {
+            $items = self::focus($items, $play->focus_slides);
+        }
 
         return response()->json([
             'id' => $play->deck_id,
             'deck' => $pack['deck'] ?? $play->deck->title,
             'language' => $pack['language'] ?? 'en',
-            'items' => $pack['items'] ?? [],
+            'items' => $items,
+            'practice' => $play->practice,
             'player' => $play->user->name,
             'map' => $play->map,
         ]);
+    }
+
+    /**
+     * The items from the missed slides first; topped up with others so every
+     * computer still has something to play.
+     */
+    private static function focus(array $items, array $slides): array
+    {
+        $chosen = array_values(array_filter($items, fn ($i) => in_array((int) ($i['slide'] ?? 0), $slides, true)));
+        foreach ($items as $item) {
+            if (count($chosen) >= 8) {
+                break;
+            }
+            if (! in_array($item, $chosen, true)) {
+                $chosen[] = $item;
+            }
+        }
+
+        return $chosen;
     }
 
     public function finish(FinishPlayRequest $request, Play $play): JsonResponse

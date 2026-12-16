@@ -67,6 +67,11 @@
             </section>
         @endif
 
+        <div class="grid-2 align-start">
+            @include('partials.share-card')
+            @include('partials.leaderboard')
+        </div>
+
         <form method="post" action="{{ route('decks.update', $deck) }}" class="review">
             @csrf @method('PUT')
 

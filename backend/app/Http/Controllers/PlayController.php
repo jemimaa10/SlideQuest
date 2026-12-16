@@ -12,6 +12,25 @@ use Illuminate\View\View;
 /** Pick a map, start a game on a deck and show it: the Godot game runs in the page. */
 class PlayController extends Controller
 {
+    /** Practice: replay only the slides missed in a finished game. */
+    public function practice(Request $request, Play $play): RedirectResponse
+    {
+        abort_unless($play->isFinished() && $play->deck->canBePlayedBy($request->user()), 404);
+        $slides = $play->missedSlides();
+        if ($slides === []) {
+            return back()->with('status', __('app.practice.nothing'));
+        }
+        $practice = $play->deck->plays()->create([
+            'user_id' => $request->user()->id,
+            'map' => $play->map,
+            'practice' => true,
+            'focus_slides' => $slides,
+            'status' => Play::PLAYING,
+        ]);
+
+        return redirect()->route('plays.show', $practice);
+    }
+
     /** Choose the map to play the deck in. */
     public function create(Request $request, Deck $deck): View
     {
@@ -48,7 +67,7 @@ class PlayController extends Controller
 
         return view('plays.show', [
             'play' => $play,
-            'gameUrl' => asset('game/index.html').'?'.http_build_query(['play' => $play->token, 'map' => $play->map]),
+            'gameUrl' => asset('game/index.html').'?'.http_build_query(['play' => $play->token, 'map' => $play->map, 'lang' => app()->getLocale()]),
             'gameBuilt' => file_exists(public_path('game/index.html')),
         ]);
     }

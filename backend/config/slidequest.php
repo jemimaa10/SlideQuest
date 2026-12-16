@@ -35,6 +35,15 @@ return [
     ],
     'default_map' => 'cs_building',
 
+    // Each upload and each "generate again" uses the Gemini quota: at most this many
+    // uploads per user per day, and this many regenerations per user per hour.
+    'daily_upload_limit' => (int) env('SLIDEQUEST_DAILY_UPLOADS', 10),
+    'hourly_regenerate_limit' => (int) env('SLIDEQUEST_HOURLY_REGENERATES', 5),
+
+    // A game reported as finished sooner than this after it started is refused
+    // (the score comes from the browser, so it gets a few sanity checks).
+    'min_play_seconds' => (int) env('SLIDEQUEST_MIN_PLAY_SECONDS', 45),
+
     // Upload limit in kilobytes.
     'max_upload_kb' => 40960, // keep at or below PHP's upload_max_filesize (40M in XAMPP)
 ];

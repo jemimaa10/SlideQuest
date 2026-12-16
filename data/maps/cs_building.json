@@ -331,37 +331,43 @@
    "room": "Lobby",
    "sprite": 0,
    "name": "Receptionist",
-   "line": "Welcome! Four computers are spread over three floors; take the escalators in the atrium. Then the Exam Hall on 3F opens. Press M for the map."
+   "line": "Welcome! Four computers are spread over three floors; take the escalators in the atrium. Then the Exam Hall on 3F opens. Press M for the map.",
+   "line_id": "Selamat datang! Ada empat komputer di tiga lantai; naik escalator di atrium. Setelah itu Ruang Ujian di 3F terbuka. Tekan M untuk melihat peta."
   },
   {
    "room": "Library",
    "sprite": 1,
    "name": "Librarian",
-   "line": "Quiet please... the computer by the south shelves matches terms with their meanings."
+   "line": "Quiet please... the computer by the south shelves matches terms with their meanings.",
+   "line_id": "Ssst, jangan berisik... komputer di dekat rak selatan mencocokkan istilah dengan artinya."
   },
   {
    "room": "Lounge",
    "sprite": 2,
    "name": "Student",
-   "line": "I always review the slides it tells me to. The boss is way easier after."
+   "line": "I always review the slides it tells me to. The boss is way easier after.",
+   "line_id": "Aku selalu pelajari slide yang disarankan. Boss-nya jadi jauh lebih gampang."
   },
   {
    "room": "Server Room",
    "sprite": 3,
    "name": "IT Staff",
-   "line": "Careful with the cables. That terminal sorts things into the right bins."
+   "line": "Careful with the cables. That terminal sorts things into the right bins.",
+   "line_id": "Hati-hati kabelnya. Terminal itu memilah barang ke kotak yang benar."
   },
   {
    "room": "Cafe",
    "sprite": 4,
    "name": "Barista",
-   "line": "Coffee's on the house for anyone who beats the exam boss upstairs."
+   "line": "Coffee's on the house for anyone who beats the exam boss upstairs.",
+   "line_id": "Kopi gratis buat siapa saja yang mengalahkan boss ujian di atas."
   },
   {
    "room": "Classroom",
    "sprite": 5,
    "name": "Professor",
-   "line": "Put the steps in the right order on my computer, and you'll be ready for the exam."
+   "line": "Put the steps in the right order on my computer, and you'll be ready for the exam.",
+   "line_id": "Urutkan langkah-langkahnya dengan benar di komputerku, dan kamu siap untuk ujian."
   }
  ],
  "rugs": [
@@ -501,5 +507,19 @@
   "The roof garden is so nice in the afternoon.",
   "Sort It Out gets faster and faster. Don't panic.",
   "Have you seen my notes? I think I left them in the library."
+ ],
+ "walker_lines_id": [
+  "Escalator-nya di atrium. Naik ke 2F, lalu naik lagi ke 3F.",
+  "Katanya Ruang Ujian baru terbuka kalau keempat komputer sudah selesai.",
+  "Tekan M untuk peta. Kiri dan kanan untuk lantai lain.",
+  "Aku selalu salah urutan di Order Up... baca slide-nya dua kali!",
+  "Kafe di lantai dasar punya kopi paling enak sekampus.",
+  "Sudah belajar slide-nya? Boss-nya menanyakan semuanya.",
+  "Ruang server di 3F dingin banget. Bawa jaket.",
+  "Tips Term Match: baca definisinya dulu, baru cari istilahnya.",
+  "Maaf, aku telat masuk kelas!",
+  "Taman atap enak banget kalau sore.",
+  "Sort It Out makin lama makin cepat. Jangan panik.",
+  "Lihat catatanku nggak? Kayaknya ketinggalan di perpustakaan."
  ]
 }

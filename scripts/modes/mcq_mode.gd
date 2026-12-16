@@ -30,7 +30,7 @@ var _next: Button
 
 func instructions() -> String:
 	if _boss:
-		return "Right answers hit the boss, wrong ones cost a heart. %d in a row: double damage." % STREAK_FOR_SPECIAL
+		return tr("Right answers hit the boss, wrong ones cost a heart. %d in a row: double damage.") % STREAK_FOR_SPECIAL
 	return "Pick the right answer."
 
 
@@ -87,7 +87,7 @@ func _show_question() -> void:
 	_answered_current = false
 	clear(_options)
 	var q: Dictionary = _questions[_index]
-	_progress.text = "Question %d of %d" % [_index + 1, _questions.size()]
+	_progress.text = tr("Question %d of %d") % [_index + 1, _questions.size()]
 	_question.text = str(q.question)
 	_feedback.text = ""
 	_next.visible = false
@@ -132,7 +132,7 @@ func _on_answer(button: Button, choice: String) -> void:
 		_streak = 0
 		button.modulate = COLOR_BAD
 		_misses.append({"text": answer, "slide": int(q.get("slide", 0))})
-		_feedback.text = "Not quite. Answer: %s  -  see slide %d" % [answer, int(q.get("slide", 0))]
+		_feedback.text = tr("Not quite. Answer: %s  -  see slide %d") % [answer, int(q.get("slide", 0))]
 		_feedback.modulate = COLOR_BAD
 		if _boss:
 			_hearts -= 1

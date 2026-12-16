@@ -40,6 +40,7 @@ const Radar := preload("res://scripts/ui/radar.gd")
 const MapView := preload("res://scripts/ui/map_view.gd")
 const WorldFx := preload("res://scripts/world_fx.gd")
 const Walkers := preload("res://scripts/walkers.gd")
+const I18n := preload("res://scripts/i18n.gd")
 const TILES_TEXTURE := preload("res://assets/tiles.png")
 const OBJECTS_TEXTURE := preload("res://assets/objects.png")
 const SHADOWS_TEXTURE := preload("res://assets/shadows.png")
@@ -212,6 +213,7 @@ func _ready() -> void:
 	pack = sample_pack
 	api_url = _load_api_url()
 	play_token = _load_play_token()
+	I18n.setup(_url_or_arg("lang", "en"))
 	_load_tiles()
 	map_id = _load_map_id()
 	_load_map(MAPS_DIR + map_id + ".json")
@@ -227,7 +229,8 @@ func _ready() -> void:
 	crowd = Walkers.new()
 	crowd.main = self
 	add_child(crowd)
-	crowd.spawn(map.get("walkers", []), map.get("walker_lines", []))
+	var lines: Array = map.get("walker_lines_id", []) if I18n.is_indonesian() and map.has("walker_lines_id") else map.get("walker_lines", [])
+	crowd.spawn(map.get("walkers", []), lines)
 	_build_minimap()
 	_build_hud()
 	window = StationWindow.new()
@@ -560,7 +563,7 @@ func _ride(index: int) -> void:
 	back.tween_property(fade, "color:a", 0.0, 0.35)
 	await back.finished
 	riding = false
-	show_toast("%s · %s" % [levels[current_level].short, levels[current_level].name], 2.0)
+	show_toast("%s · %s" % [levels[current_level].short, tr(levels[current_level].name)], 2.0)
 
 
 ## Keep the camera to one floor.
@@ -746,7 +749,8 @@ func _spawn_npc(cell: Vector2i, def: Dictionary) -> void:
 	var bob := create_tween().set_loops()
 	bob.tween_property(sprite, "offset:y", -1.0, 0.6).set_delay(randf() * 0.6)
 	bob.tween_property(sprite, "offset:y", 0.0, 0.6)
-	npcs[cell] = {"name": str(def.get("name", "")), "line": str(def.get("line", ""))}
+	var line: String = str(def.get("line_id", def.get("line", ""))) if I18n.is_indonesian() else str(def.get("line", ""))
+	npcs[cell] = {"name": str(def.get("name", "")), "line": line}
 
 
 ## Bouncing "!" over a computer that still needs doing.
@@ -852,6 +856,7 @@ func _step_to(cell: Vector2i) -> void:
 	player_cell = cell
 	moving = true
 	step_count += 1
+	sfx.step()
 	player.frame = 1 + step_count % 2
 	var tween := create_tween()
 	tween.tween_property(player, "position", _cell_center(cell), STEP_TIME)
@@ -870,7 +875,7 @@ func _update_room() -> void:
 	if room.is_empty() or room.name == current_room:
 		return
 	current_room = room.name
-	room_label.text = "%s · %s" % [levels[room.level].short, current_room] if levels.size() > 1 else current_room
+	room_label.text = "%s · %s" % [levels[room.level].short, tr(current_room)] if levels.size() > 1 else tr(current_room)
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -894,6 +899,15 @@ func _unhandled_input(event: InputEvent) -> void:
 	elif event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
 		# taps arrive here too (Godot turns touches into mouse clicks by default)
 		_on_click(get_global_mouse_position())
+
+
+## The on-screen "Use" button: like pressing E.
+func _on_use_pressed() -> void:
+	if not started or riding or moving or window.visible or end_layer or map_layer.visible:
+		return
+	var target := _adjacent_interactable(player_cell)
+	if target != NO_CELL:
+		_interact(target)
 
 
 func _is_interactable(cell: Vector2i) -> bool:
@@ -981,7 +995,7 @@ func _interact(cell: Vector2i) -> void:
 		_open_station(cell)
 	elif npcs.has(cell):
 		var npc: Dictionary = npcs[cell]
-		show_toast("%s: %s" % [npc.name, npc.line], 6.0)
+		show_toast("%s: %s" % [tr(npc.name), npc.line], 6.0)
 
 
 # ---------------------------------------------------------------- stations
@@ -994,9 +1008,9 @@ func _open_station(cell: Vector2i) -> void:
 	if data.is_empty():
 		mode = "mcq"
 		data = PackBuilder.mode_data(pack, mode)
-	var title := "%s  -  %s" % [station.room, MODE_NAMES[mode]]
+	var title := "%s  -  %s" % [tr(station.room), MODE_NAMES[mode]]
 	if station.boss:
-		title = "BOSS  -  %s" % pack.get("deck", "Final exam")
+		title = "BOSS  -  %s" % pack.get("deck", tr("Final exam"))
 	active_mode = mode
 	window.open(title, mode, data)
 
@@ -1007,7 +1021,10 @@ func _on_station_finished(correct: int, total: int) -> void:
 		station.done = true
 		total_correct += correct
 		total_questions += total
-		station_results.append({"room": station.room, "mode": active_mode, "correct": correct, "total": total})
+		var missed := []
+		for miss in window.last_misses.slice(0, 40):
+			missed.append({"text": str(miss.get("text", "")).left(300), "slide": int(miss.get("slide", 0))})
+		station_results.append({"room": station.room, "mode": active_mode, "correct": correct, "total": total, "missed": missed})
 		markers[active_station].visible = false
 		if not station.boss:
 			_set_tile(props, active_station, _prop_tile(active_station, "pc_done"))
@@ -1016,7 +1033,8 @@ func _on_station_finished(correct: int, total: int) -> void:
 			if left == 0:
 				_open_boss_door()
 			else:
-				show_toast("%d computer%s left. Your radar shows where." % [left, "" if left == 1 else "s"], 3.5)
+				show_toast(tr("1 computer left. Your radar shows where.") if left == 1
+					else tr("%d computers left. Your radar shows where.") % left, 3.5)
 	_update_progress()
 	if station.boss:
 		_show_end_screen()
@@ -1054,7 +1072,7 @@ func _open_boss_door() -> void:
 			markers[cell].visible = true
 	fx.boss_door_opened()
 	sfx.play("door")
-	show_toast("All computers done! The %s is open. Go beat the boss." % _boss_room(), 5.0)
+	show_toast(tr("All computers done! The %s is open. Go beat the boss.") % tr(_boss_room()), 5.0)
 
 
 ## Dots for the radar and the map: computers to do, done, and the boss.
@@ -1165,6 +1183,51 @@ func _build_hud() -> void:
 			_toggle_map())
 	hud.add_child(map_button)
 
+	# music on/off, top right; remembered between games
+	var music_button := Button.new()
+	music_button.toggle_mode = true
+	music_button.button_pressed = sfx.music_on
+	music_button.text = "Music"
+	music_button.add_theme_font_size_override("font_size", 10)
+	music_button.focus_mode = Control.FOCUS_NONE
+	music_button.anchor_left = 1.0
+	music_button.anchor_right = 1.0
+	music_button.offset_left = -70
+	music_button.offset_right = -10
+	music_button.offset_top = 8
+	music_button.offset_bottom = 26
+	music_button.modulate = Color.WHITE if sfx.music_on else Color(1, 1, 1, 0.5)
+	music_button.toggled.connect(func(on: bool):
+		sfx.set_music(on)
+		music_button.modulate = Color.WHITE if on else Color(1, 1, 1, 0.5))
+	hud.add_child(music_button)
+
+	# on phones and tablets: a big button to use a computer or talk (E on a keyboard)
+	if DisplayServer.is_touchscreen_available() or "--touch" in OS.get_cmdline_user_args():
+		var use_button := Button.new()
+		use_button.text = "Use"
+		use_button.add_theme_font_size_override("font_size", 14)
+		use_button.focus_mode = Control.FOCUS_NONE
+		use_button.anchor_left = 1.0
+		use_button.anchor_right = 1.0
+		use_button.anchor_top = 1.0
+		use_button.anchor_bottom = 1.0
+		use_button.offset_left = -84
+		use_button.offset_right = -14
+		use_button.offset_top = -96
+		use_button.offset_bottom = -30
+		var round_style := StyleBoxFlat.new()
+		round_style.bg_color = Color("#e3a21a", 0.9)
+		round_style.border_color = Color("#5a3622")
+		round_style.set_border_width_all(2)
+		round_style.set_corner_radius_all(40)
+		use_button.add_theme_stylebox_override("normal", round_style)
+		use_button.add_theme_stylebox_override("hover", round_style)
+		use_button.add_theme_stylebox_override("pressed", round_style)
+		use_button.add_theme_color_override("font_color", Color("#3a2820"))
+		use_button.pressed.connect(_on_use_pressed)
+		hud.add_child(use_button)
+
 	toast = _hud_label(12)
 	toast.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	toast.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -1226,9 +1289,9 @@ func _update_progress() -> void:
 	if stations.values().any(func(s): return s.boss and s.done):
 		progress_label.text = "Exam passed!"
 	elif left == 0:
-		progress_label.text = "%s open: beat the boss!" % _boss_room()
+		progress_label.text = tr("%s open: beat the boss!") % tr(_boss_room())
 	else:
-		progress_label.text = "Computers %d / %d" % [_computers_total() - left, _computers_total()]
+		progress_label.text = tr("Computers %d / %d") % [_computers_total() - left, _computers_total()]
 
 
 ## Full-screen overlay with a centred column; returns [layer, column].
@@ -1265,9 +1328,9 @@ func _build_title_screen() -> void:
 	var column: VBoxContainer = parts[1]
 	column.add_child(_screen_label("SlideQuest", 40, COLOR_ACCENT))
 	column.add_child(_screen_label(
-		"Find the %d computers in the %s (your radar shows them). Clear them all and the %s opens for the boss."
-		% [_computers_total(), map.get("name", "building"), _boss_room()], 12, COLOR_DIM))
-	var deck_label := _screen_label("Slides: %s" % sample_pack.get("deck", ""), 13, Color.WHITE)
+		tr("Find the %d computers in the %s (your radar shows them). Clear them all and the %s opens for the boss.")
+		% [_computers_total(), tr(str(map.get("name", "building"))), tr(_boss_room())], 12, COLOR_DIM))
+	var deck_label := _screen_label(tr("Slides: %s") % sample_pack.get("deck", ""), 13, Color.WHITE)
 	column.add_child(deck_label)
 	var server_label := _screen_label("", 11, COLOR_DIM)
 	column.add_child(server_label)
@@ -1294,8 +1357,10 @@ func _load_play_pack(deck_label: Label, server_label: Label, start: Button) -> v
 		return
 	if data is Dictionary and not data.get("items", []).is_empty():
 		pack = data
-		deck_label.text = "Slides: %s" % pack.get("deck", "")
-		server_label.text = "Good luck, %s! Your result goes to your history." % data.get("player", "")
+		deck_label.text = tr("Slides: %s") % pack.get("deck", "")
+		var greeting := "Practice: only the questions from the slides you missed. Good luck, %s!" if data.get("practice", false) \
+			else "Good luck, %s! Your result goes to your history."
+		server_label.text = tr(greeting) % data.get("player", "")
 	else:
 		play_token = ""
 		server_label.text = "This game could not be loaded (it may be finished already), so the sample slides are used."
@@ -1308,7 +1373,8 @@ func _start_game() -> void:
 		title_layer.queue_free()
 		title_layer = null
 	started = true
-	show_toast("Today's slides: %s. Talk to the people here, or follow the yellow dots on your radar." % pack.get("deck", ""), 5.0)
+	sfx.play_music("lab" if theme == "lab" else "campus")
+	show_toast(tr("Today's slides: %s. Talk to the people here, or follow the yellow dots on your radar.") % pack.get("deck", ""), 5.0)
 
 
 ## GET a URL and parse the JSON body; null on any failure (server off, timeout, bad JSON).
@@ -1349,6 +1415,19 @@ func _load_api_url() -> String:
 		if config is Dictionary and str(config.get("api_url", "")) != "":
 			return str(config.api_url).trim_suffix("/")
 	return DEFAULT_API_URL
+
+
+## A setting from the page address (`?name=value`, in the browser) or the command
+## line (`-- --name=value`, on desktop); `fallback` when neither has it.
+func _url_or_arg(name: String, fallback := "") -> String:
+	var value := ""
+	if OS.has_feature("web"):
+		var found = JavaScriptBridge.eval("new URLSearchParams(window.location.search).get('%s') || ''" % name, true)
+		value = str(found) if found != null else ""
+	for arg in OS.get_cmdline_user_args():
+		if arg.begins_with("--%s=" % name):
+			value = arg.trim_prefix("--%s=" % name)
+	return value if value != "" else fallback
 
 
 ## Which map to play: from the page address or the command line, if that map exists.
@@ -1416,7 +1495,7 @@ func _show_end_screen() -> void:
 		star.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 		stars.add_child(star)
 	column.add_child(stars)
-	column.add_child(_screen_label("%d of %d right across the whole building" % [total_correct, total_questions], 15, Color.WHITE))
+	column.add_child(_screen_label(tr("%d of %d right across the whole building") % [total_correct, total_questions], 15, Color.WHITE))
 	column.add_child(_screen_label(str(pack.get("deck", "")), 12, COLOR_DIM))
 	var save_label := _screen_label("", 11, COLOR_DIM)
 	column.add_child(save_label)

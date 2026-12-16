@@ -29,6 +29,8 @@ var _panel: PanelContainer
 var _title: Label
 var _hint: Label
 var _content: VBoxContainer
+## What the last game got wrong, [{"text", "slide"}], for main.gd to send with the result.
+var last_misses: Array = []
 var _correct := 0
 var _total := 0
 var _shake: Tween
@@ -120,6 +122,7 @@ func _clear_content() -> void:
 func _on_mode_done(correct: int, total: int, misses: Array) -> void:
 	_correct = correct
 	_total = total
+	last_misses = misses.duplicate()
 	# the mode emitted this signal, so free it after the signal returns
 	_show_result.call_deferred(misses, mode_node.result_note)
 
@@ -144,7 +147,7 @@ func _show_result(misses: Array, note: String) -> void:
 
 	var score := _label(16, Color.WHITE)
 	score.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	score.text = "%d of %d right" % [_correct, _total]
+	score.text = tr("%d of %d right") % [_correct, _total]
 	_content.add_child(score)
 
 	if note != "":
@@ -155,11 +158,11 @@ func _show_result(misses: Array, note: String) -> void:
 
 	if not misses.is_empty():
 		var review := _label(12, COLOR_DIM)
-		var lines := ["Review these slides:"]
+		var lines := [tr("Review these slides:")]
 		for miss in misses.slice(0, MAX_MISSES_SHOWN):
-			lines.append("  %s  -  see slide %d" % [miss.text, miss.slide])
+			lines.append(tr("  %s  -  see slide %d") % [miss.text, miss.slide])
 		if misses.size() > MAX_MISSES_SHOWN:
-			lines.append("  ...and %d more" % (misses.size() - MAX_MISSES_SHOWN))
+			lines.append(tr("  ...and %d more") % (misses.size() - MAX_MISSES_SHOWN))
 		review.text = "\n".join(lines)
 		_content.add_child(review)
 

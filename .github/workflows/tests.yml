@@ -1,0 +1,53 @@
+# Runs on every push and pull request: the website's tests, the map checks, and
+# the game's selftest on both maps (Godot without a window).
+name: tests
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  website:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.3'
+          extensions: zip, pdo_sqlite, dom, fileinfo, intl
+          coverage: none
+      - name: Install
+        run: composer install --no-interaction --prefer-dist --no-progress
+      - name: Prepare
+        run: |
+          cp .env.example .env
+          php artisan key:generate
+      - name: Test
+        run: php artisan test
+
+  game:
+    runs-on: ubuntu-latest
+    env:
+      GODOT_VERSION: '4.8'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Check the maps
+        # fails when a room has a hole, a doorway is blocked or something cannot be reached
+        run: python tools/make_map.py && git diff --exit-code data/maps
+      - name: Get Godot
+        run: |
+          curl -sSL -o godot.zip "https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}-stable/Godot_v${GODOT_VERSION}-stable_linux.x86_64.zip"
+          unzip -q godot.zip
+          mv "Godot_v${GODOT_VERSION}-stable_linux.x86_64" godot
+      - name: Import
+        run: ./godot --headless --path . --import || true
+      - name: Selftest, campus
+        run: ./godot --headless --path . -s res://tools/selftest.gd -- --map=cs_building | tee campus.log && grep -q "SELFTEST PASS" campus.log
+      - name: Selftest, research station
+        run: ./godot --headless --path . -s res://tools/selftest.gd -- --map=science_lab | tee lab.log && grep -q "SELFTEST PASS" lab.log

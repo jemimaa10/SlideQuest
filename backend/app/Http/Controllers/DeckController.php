@@ -9,6 +9,7 @@ use App\Models\Deck;
 use App\Pipeline\DeckPipeline;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\View\View;
 
@@ -34,7 +35,11 @@ class DeckController extends Controller
             ->paginate(10)
             ->withQueryString();
 
-        return view('decks.index', ['decks' => $decks, 'filters' => $filters]);
+        return view('decks.index', [
+            'decks' => $decks,
+            'filters' => $filters,
+            'shared' => $request->user()->sharedDecks()->whereNotNull('share_code')->with('user:id,name')->latest('deck_user.created_at')->get(),
+        ]);
     }
 
     public function create(): View
@@ -58,11 +63,17 @@ class DeckController extends Controller
         return redirect()->route('decks.show', $deck)->with('status', __('app.decks.uploaded'));
     }
 
-    public function show(Deck $deck): View
+    /** The owner reviews and edits; someone it was shared with sees it read-only. */
+    public function show(Request $request, Deck $deck): View
     {
-        $deck->load(['plays' => fn ($q) => $q->finished()->latest('finished_at')->take(5)]);
+        $user = $request->user();
+        $deck->load(['plays' => fn ($q) => $q->where('user_id', $user->id)->finished()->latest('finished_at')->take(5)]);
+        if (! $deck->isOwnedBy($user)) {
+            return view('decks.shared', ['deck' => $deck, 'leaderboard' => $deck->leaderboard()]);
+        }
+        $deck->load('members:id,name,username');
 
-        return view('decks.show', ['deck' => $deck]);
+        return view('decks.show', ['deck' => $deck, 'leaderboard' => $deck->leaderboard()]);
     }
 
     /** Save the review form; with action=play, start a game on the saved deck too. */
@@ -91,9 +102,16 @@ class DeckController extends Controller
         return redirect()->route('decks.show', $deck)->with('status', __('app.review.saved'));
     }
 
-    public function retry(Deck $deck): RedirectResponse
+    public function retry(Request $request, Deck $deck): RedirectResponse
     {
         abort_if($deck->isWorking(), 409, __('app.decks.already_working'));
+        // generating again uses the AI quota too
+        $limit = (int) config('slidequest.hourly_regenerate_limit');
+        $key = 'regenerate:'.$request->user()->id;
+        if ($limit > 0 && RateLimiter::tooManyAttempts($key, $limit)) {
+            return back()->withErrors(['deck' => __('app.decks.regenerate_limit', ['minutes' => ceil(RateLimiter::availableIn($key) / 60)])]);
+        }
+        RateLimiter::hit($key, 3600);
         $deck->update(['status' => Deck::QUEUED, 'error' => null]);
         ProcessDeck::dispatch($deck->id);
 

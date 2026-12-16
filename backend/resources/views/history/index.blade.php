@@ -29,7 +29,7 @@
                         <tr>
                             <td>
                                 <a href="{{ route('history.show', $play) }}"><strong>{{ $play->deck->title }}</strong></a>
-                                <div class="small muted">{{ $play->mapName() }}</div>
+                                <div class="small muted">{{ $play->mapName() }}@if ($play->practice) · <span class="badge badge-review">{{ __('app.practice.badge') }}</span>@endif</div>
                             </td>
                             <td class="muted">{{ $play->finished_at->translatedFormat('d M Y, H:i') }}</td>
                             <td>

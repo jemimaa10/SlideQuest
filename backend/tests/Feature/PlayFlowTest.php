@@ -46,7 +46,7 @@ class PlayFlowTest extends TestCase
 
         $this->assertSame('science_lab', $play->map);
         $this->get("/play/{$play->id}")->assertOk()
-            ->assertViewHas('gameUrl', fn (string $url) => str_ends_with($url, 'game/index.html?play='.$play->token.'&map=science_lab'));
+            ->assertViewHas('gameUrl', fn (string $url) => str_ends_with($url, 'game/index.html?play='.$play->token.'&map=science_lab&lang=en'));
 
         // the game, with only the token
         $this->getJson("/api/plays/{$play->token}")
@@ -56,6 +56,7 @@ class PlayFlowTest extends TestCase
             ->assertJsonPath('player', 'Siti')
             ->assertJsonPath('map', 'science_lab');
 
+        $this->travel(2)->minutes();
         $this->postJson("/api/plays/{$play->token}/finish", [
             'correct' => 9, 'total' => 10,
             'results' => [

@@ -10,7 +10,7 @@
         <form method="post" action="{{ route('decks.store') }}" enctype="multipart/form-data" class="form">
             @csrf
             <label class="dropzone">
-                <input type="file" name="deck" accept=".pptx" required>
+                <input type="file" name="deck" accept=".pptx,.pdf" required>
                 <span class="dropzone-title">{{ __('app.decks.choose_file') }}</span>
                 <span class="small muted">{{ __('app.decks.file_rule', ['mb' => intdiv(config('slidequest.max_upload_kb'), 1024)]) }}</span>
             </label>
