@@ -188,6 +188,9 @@ var history_url := ""
 ## One row per computer finished: {"room", "mode", "correct", "total"}, sent with the result.
 var station_results: Array = []
 var active_mode := ""
+## Keys of the items played at computers so far (PackBuilder), so none repeat.
+var used_items := {}
+var modes_played: Array = []
 var total_correct := 0
 var total_questions := 0
 
@@ -1003,11 +1006,15 @@ func _interact(cell: Vector2i) -> void:
 func _open_station(cell: Vector2i) -> void:
 	var station: Dictionary = stations[cell]
 	active_station = cell
-	var mode: String = station.mode
-	var data := PackBuilder.mode_data(pack, mode)
-	if data.is_empty():
-		mode = "mcq"
-		data = PackBuilder.mode_data(pack, mode)
+	# a mode the pack cannot fill is swapped for another, and questions already
+	# asked at other computers come last
+	var picked := PackBuilder.pick(pack, station.mode, used_items, modes_played)
+	var mode: String = picked[0]
+	var data: Dictionary = picked[1]
+	for key in data.get("keys", []):
+		used_items[key] = true
+	if not mode in modes_played:
+		modes_played.append(mode)
 	var title := "%s  -  %s" % [tr(station.room), MODE_NAMES[mode]]
 	if station.boss:
 		title = "BOSS  -  %s" % pack.get("deck", tr("Final exam"))

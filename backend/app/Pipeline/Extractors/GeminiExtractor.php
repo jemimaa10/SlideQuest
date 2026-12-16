@@ -285,8 +285,11 @@ Return:
 - categories: content that sorts items into 2 or 3 groups (types of X, X vs Y). Each item belongs to exactly one group.
 - questions: multiple-choice questions about facts on the slides. The answer must be stated on the slides.
   Give 3 wrong options that are plausible: other terms or values from the same slides, never jokes.
-Skip anything the slides do not support. Empty lists are fine. Keep it to at most 8 definitions,
-3 sequences, 2 categories and 8 questions for this part of the deck.
+Skip anything the slides do not support, but look hard before leaving a list empty: the game has a
+computer for each kind. Most lectures list steps, phases, stages, an algorithm or a lifecycle somewhere
+(that is a sequence), and types, kinds, examples of X vs Y or advantages vs disadvantages (that is a
+category). Give at least one sequence and one category whenever the slides allow it.
+Keep it to at most 10 definitions, 3 sequences, 2 categories and 10 questions for this part of the deck.
 
 Slides:
 {$text}
