@@ -16,6 +16,8 @@
         @endif
     </section>
 
+    @include('partials.resume')
+
     <div class="grid-2 align-start">
         @include('partials.leaderboard')
         <section class="card">
@@ -31,10 +33,12 @@
         </section>
     </div>
 
+    @if ($deck->members->contains('id', auth()->id()))
     <div class="row danger-zone">
         <form method="post" action="{{ route('decks.leave', $deck) }}" onsubmit="return confirm(@js(__('app.share.confirm_leave')))">
             @csrf
             <button class="button button-danger">{{ __('app.share.leave') }}</button>
         </form>
     </div>
+    @endif
 @endsection

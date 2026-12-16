@@ -21,6 +21,8 @@ const MAX_MISSES_SHOWN := 4
 
 ## Set by main: the shared sound player (scripts/sfx.gd).
 var sfx: Node
+## Phone or tablet: every button in the window is made tall enough for a finger.
+var touch := false
 var mode_node: Control
 var current_mode := ""
 var showing_result := false
@@ -36,10 +38,21 @@ var _total := 0
 var _shake: Tween
 
 
+const TOUCH_BUTTON_HEIGHT := 34.0
+
+
 func _ready() -> void:
 	layer = 10
 	visible = false
 	_build()
+	get_tree().node_added.connect(_on_node_added)
+
+
+## Buttons come and go as the modes run (a new question, the result screen).
+func _on_node_added(node: Node) -> void:
+	if touch and node is Button and is_ancestor_of(node):
+		var button := node as Button
+		button.custom_minimum_size.y = maxf(button.custom_minimum_size.y, TOUCH_BUTTON_HEIGHT)
 
 
 func open(title: String, mode: String, data: Dictionary) -> void:

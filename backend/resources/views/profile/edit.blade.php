@@ -47,4 +47,10 @@
             <p class="muted small">{{ __('app.profile.member_since', ['date' => $user->created_at->translatedFormat('d F Y')]) }}</p>
         </section>
     </div>
+
+    <section class="card" id="badges">
+        <h2>{{ __('app.badges.title') }}</h2>
+        <p class="muted small">{{ __('app.badges.intro', ['count' => collect($badges)->where('earned', true)->count(), 'all' => count($badges)]) }}</p>
+        @include('partials.badges')
+    </section>
 @endsection

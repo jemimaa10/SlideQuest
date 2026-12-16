@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Http\Requests\UpdateProfileRequest;
+use App\Support\Achievements;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rules\Password;
@@ -15,7 +16,7 @@ class ProfileController extends Controller
     {
         $user = $request->user();
 
-        return view('profile.edit', ['user' => $user, 'profile' => $user->profileOrNew()]);
+        return view('profile.edit', ['user' => $user, 'profile' => $user->profileOrNew(), 'badges' => Achievements::for($user)]);
     }
 
     public function update(UpdateProfileRequest $request): RedirectResponse

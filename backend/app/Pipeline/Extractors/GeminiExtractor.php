@@ -121,7 +121,7 @@ class GeminiExtractor implements Extractor
         foreach ($batch as $index) {
             $response = $responses[(string) $index] ?? null;
             if (! $response instanceof Response) {
-                $outcomes[$index] = [new PipelineException($this->connectionMessage($response)), true];
+                $outcomes[$index] = [PipelineException::busy($this->connectionMessage($response)), true];
                 continue;
             }
             if ($response->status() === 400 && $this->thinkingRefused($response, $model)) {
@@ -131,12 +131,12 @@ class GeminiExtractor implements Extractor
                 try {
                     $response = $retry->post($url, $this->body($chunks[$index], $model));
                 } catch (ConnectionException $e) {
-                    $outcomes[$index] = [new PipelineException($this->connectionMessage($e)), true];
+                    $outcomes[$index] = [PipelineException::busy($this->connectionMessage($e)), true];
                     continue;
                 }
             }
             if ($response->status() === 429 || $response->status() >= 500) {
-                $outcomes[$index] = [new PipelineException($this->errorMessage($response)), true];
+                $outcomes[$index] = [PipelineException::busy($this->errorMessage($response)), true];
                 continue;
             }
             if ($response->failed()) {

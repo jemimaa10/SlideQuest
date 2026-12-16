@@ -69,6 +69,31 @@ class PlayController extends Controller
             'play' => $play,
             'gameUrl' => asset('game/index.html').'?'.http_build_query(['play' => $play->token, 'map' => $play->map, 'lang' => app()->getLocale()]),
             'gameBuilt' => file_exists(public_path('game/index.html')),
+            'tips' => self::tips($play->deck->items()),
         ]);
+    }
+
+    /**
+     * A few facts from the deck to read while the game loads.
+     *
+     * @param  array<int, array<string, mixed>>  $items
+     * @return list<string>
+     */
+    private static function tips(array $items): array
+    {
+        $tips = [];
+        foreach ($items as $item) {
+            $tip = match ($item['type'] ?? '') {
+                'definition' => isset($item['term'], $item['definition']) ? "{$item['term']}: {$item['definition']}" : null,
+                'mcq' => isset($item['question'], $item['answer']) ? "{$item['question']} → {$item['answer']}" : null,
+                default => null,
+            };
+            if ($tip !== null && mb_strlen($tip) <= 220) {
+                $tips[] = $tip;
+            }
+        }
+        shuffle($tips);
+
+        return array_slice($tips, 0, 12);
     }
 }

@@ -15,6 +15,8 @@ const ID := {
 	"Playing the sample slides. Upload your own on the SlideQuest website.":
 		"Memainkan slide contoh. Unggah slide-mu sendiri di website SlideQuest.",
 	"Loading your slides...": "Memuat slide kamu...",
+	"Welcome back, %s! %d of %d computers are done already.": "Selamat datang lagi, %s! %d dari %d komputer sudah selesai.",
+	"Welcome back! %d computers left. Your radar shows where.": "Selamat datang lagi! Sisa %d komputer. Radar menunjukkan letaknya.",
 	"Good luck, %s! Your result goes to your history.": "Semoga berhasil, %s! Hasilnya masuk ke riwayat kamu.",
 	"Practice: only the questions from the slides you missed. Good luck, %s!":
 		"Latihan: hanya soal dari slide yang kamu salah. Semangat, %s!",
@@ -24,6 +26,7 @@ const ID := {
 		"Slide hari ini: %s. Ngobrol dengan orang-orang di sini, atau ikuti titik kuning di radar.",
 	"WASD / click: move    E: use or talk    M: map": "WASD / klik: jalan    E: pakai / ngobrol    M: peta",
 	"Map (M)": "Peta (M)",
+	"Map": "Peta",
 	"Computers %d / %d": "Komputer %d / %d",
 	"%s open: beat the boss!": "%s terbuka: kalahkan boss!",
 	"Exam passed!": "Ujian lulus!",
@@ -130,6 +133,19 @@ const ID := {
 	"Engineer": "Teknisi",
 	"Chef": "Koki",
 	"Intern": "Anak Magang",
+	"Central Library": "Perpustakaan Pusat",
+	"Mezzanine": "Mezanin",
+	"Book Stacks": "Rak Buku",
+	"Reading Hall": "Aula Baca",
+	"Media Lab": "Lab Media",
+	"Entrance Hall": "Aula Masuk",
+	"Study Rooms": "Ruang Diskusi",
+	"Digital Archive": "Arsip Digital",
+	"Rare Books Room": "Ruang Buku Langka",
+	"Roof Terrace": "Teras Atap",
+	"Front Desk": "Petugas Depan",
+	"Tutor": "Tutor",
+	"Archivist": "Arsiparis",
 }
 
 

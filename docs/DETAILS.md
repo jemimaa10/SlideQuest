@@ -52,12 +52,13 @@ decides when a mode has too little content.
 
 ### Map format
 
-A building is one JSON file in `data/maps/`. There are two:
+A building is one JSON file in `data/maps/`. There are three:
 
 | Map | What it is |
 |---|---|
 | `cs_building` | Computer Science Building: three floors, escalators, library, cafe, roof garden. |
 | `science_lab` | Orbital Research Station: one floor packed with lab gear (benches, fume hoods, specimen tanks, sleep pods, a galley), the boss in the Reactor Core. |
+| `library` | Central Library: two floors round an open reading hall (book stacks, media lab, cafe, study rooms, digital archive, roof terrace), the boss in the Rare Books Room. |
 
 The website asks which map to play and opens the game with `?map=<id>`; on desktop
 use `-- --map=<id>`. Both maps are made by
@@ -203,13 +204,13 @@ deck instead of failing it, unless every part failed.
 | Migrations & Eloquent ORM | `database/migrations/` (create tables, add columns, foreign keys, a data change in `..._add_user_to_decks_table`); models `User`, `Profile`, `Deck`, `Play` with casts, a scope (`Play::finished()`), a `creating` hook and `withCount` / `paginate` queries |
 | One-to-one | `User::profile()` hasOne `Profile`, `Profile::user()` belongsTo; `Deck::lastPlay()` hasOne of many |
 | One-to-many | `User::decks()`, `User::plays()`, `Deck::plays()` hasMany, with the belongsTo on the other side |
-| Many-to-many | Sharing a deck: `Deck::members()` / `User::sharedDecks()` belongsToMany through the `deck_user` pivot (with timestamps), `attach` / `syncWithoutDetaching` / `detach` in `ShareController` |
+| Many-to-many | Sharing a deck: `Deck::members()` / `User::sharedDecks()` belongsToMany through the `deck_user` pivot (with timestamps), `attach` / `syncWithoutDetaching` / `detach` in `ShareController`. Classes: `Classroom::students()` (`classroom_user`) and `Classroom::decks()` (`classroom_deck`) |
 | Form processing | Login, register, upload (file), review form with arrays of rows, choosing a map (radio cards), profile, password, deck search/filter (GET) |
 | CRUD | Decks: create (upload), read (list, page), update (review), delete. History: read, delete. Profile: read, update |
 | Validation | Form Requests in `app/Http/Requests/` (`LoginRequest`, `RegisterRequest`, `StoreDeckRequest`, `UpdateDeckRequest`, `UpdateProfileRequest`, `StorePlayRequest` (the map must be one in `config/slidequest.php`), `FinishPlayRequest`), `validateWithBag` for the password, custom messages and attribute names |
 | Localization | `lang/en/app.php`, `lang/id/*.php` (app, auth, pagination, validation); `__()` and `trans_choice()` in views; the ID / EN switch |
 | Session | Flash messages (`with('status')`), the chosen language (`session('locale')`), `regenerate()` on login, `invalidate()` on logout, "keep me logged in", `last_play_id` |
-| Middleware | `app/Http/Middleware/SetLocale.php` (added to the `web` group), `EnsureOwner.php` (alias `owner`, used as `owner:deck` and `owner:play`), `EnsureCanPlay.php` (alias `player`: owner or someone the deck was shared with), `EnsureAdmin.php` (alias `admin`), plus `auth`, `guest` and `throttle`; registered in `bootstrap/app.php` |
+| Middleware | `app/Http/Middleware/SetLocale.php` (added to the `web` group), `EnsureOwner.php` (alias `owner`, used as `owner:deck` and `owner:play`), `EnsureCanPlay.php` (alias `player`: owner or someone the deck was shared with), `EnsureAdmin.php` (alias `admin`), plus `auth`, `guest`, `throttle` and `can:view,classroom` / `can:manage,classroom` (`app/Policies/ClassroomPolicy.php`); registered in `bootstrap/app.php` |
 | Authentication | Log in with Google (Laravel Socialite, `Auth/GoogleController`: new accounts made, existing emails linked), manual login with `Auth::attempt` on username or email, `Auth::login` after registering, logout, remember me, rate limiting with `RateLimiter`, `current_password` check, hashed passwords |
 
 ### More features
@@ -225,8 +226,23 @@ deck instead of failing it, unless every part failed.
 - **PDF decks** besides .pptx (`PdfParser`, one page per slide).
 - **The game** follows the website's language (`?lang=id`), has music per map and footsteps
   (with a Music switch), and a big "Use" button on touch screens.
+- **Classes** (`/classes`): a lecturer makes a class, gives it decks and hands out its code or
+  link; students who join can play those decks, and the lecturer sees every student's best
+  score per deck (and downloads it as CSV).
+- **Carry on later**: the game saves its state after every computer
+  (`POST /api/plays/{token}/progress`, `plays.progress`); opening the game again (or
+  "Continue" on the dashboard) picks up where it stopped.
+- **Badges** (`app/Support/Achievements.php`): worked out from the games played; all on the
+  profile, the newly earned ones on the result page.
+- **Busy AI**: when Gemini is out of quota or overloaded the deck goes back in the queue and is
+  tried again by itself (1, 3, 7, 15 minutes later) instead of failing.
+- **Backups**: `php artisan slidequest:backup` copies the SQLite database to
+  `storage/app/backups` (newest 7 kept); it runs every night and before each deploy's
+  migrations, and admins can make and download one on the admin page.
+- **Loading screen**: facts from the deck while the game loads; full screen and a "turn your
+  phone" notice on phones, bigger buttons on touch screens.
 - **GitHub Actions** (`.github/workflows/tests.yml`): website tests, map checks and the game
-  selftest on both maps, on every push.
+  selftest on every map, on every push.
 
 ### Database
 
@@ -236,7 +252,9 @@ deck instead of failing it, unless every part failed.
 | `profiles` | One per user: campus, major, bio, language |
 | `decks` | Uploaded slides, their text and the generated game pack; belongs to a user |
 | `deck_user` | Who joined which shared deck (many-to-many pivot) |
-| `plays` | One per game: map, practice and its slides, token, status (`playing` / `finished`), score, stars, per-computer results; belongs to a user and a deck |
+| `plays` | One per game: map, practice and its slides, token, status (`playing` / `finished`), score, stars, per-computer results, saved progress; belongs to a user and a deck |
+| `classrooms` | A class: name, join code; belongs to its lecturer (a user) |
+| `classroom_user`, `classroom_deck` | The students in a class and the decks given to it (many-to-many pivots) |
 
 ### API (called by the game in the browser)
 
@@ -247,6 +265,7 @@ user presses Play, stands in for the login.
 | Route | Does |
 |---|---|
 | `GET /api/plays/{token}` | The game pack: `{id, deck, language, items, player}`, same format as the game's `data/sample_pack.json`. 410 once the game is finished. |
+| `POST /api/plays/{token}/progress` | Body `{done: ["x,y"], results, used, modes, cell: [x, y]}`: the game so far, saved after each computer and sent back with the pack as `progress`. |
 | `POST /api/plays/{token}/finish` | Body `{correct, total, results: [{room, mode, correct, total}]}`. Marks the game finished, returns `{stars, history_url}`. |
 
 Item types: `definition {term, definition, slide}`, `sequence {title, steps[], slide}`,

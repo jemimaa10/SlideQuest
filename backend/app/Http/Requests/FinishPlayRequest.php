@@ -20,7 +20,7 @@ class FinishPlayRequest extends FormRequest
             'total' => ['required', 'integer', 'min:0', 'max:10000', 'gte:correct'],
             'results' => ['present', 'array', 'max:50'],
             'results.*.room' => ['required', 'string', 'max:60'],
-            'results.*.mode' => ['required', 'string', 'in:mcq,term_match,order_up,sort,boss'],
+            'results.*.mode' => ['required', 'string', 'in:'.implode(',', \App\Models\Play::MODES)],
             'results.*.correct' => ['required', 'integer', 'min:0'],
             'results.*.total' => ['required', 'integer', 'min:0'],
             'results.*.missed' => ['sometimes', 'array', 'max:100'],

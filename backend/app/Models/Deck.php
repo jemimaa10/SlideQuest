@@ -36,7 +36,7 @@ class Deck extends Model
     public const FAILED = 'failed';
 
     protected $fillable = [
-        'title', 'original_name', 'file_path', 'status', 'error', 'share_code',
+        'title', 'original_name', 'file_path', 'status', 'error', 'retry_at', 'share_code',
         'extractor', 'slides', 'pack', 'warnings',
     ];
 
@@ -47,6 +47,7 @@ class Deck extends Model
     {
         return [
             'slides' => 'array',
+            'retry_at' => 'datetime',
             'pack' => 'array',
             'warnings' => 'array',
         ];
@@ -69,10 +70,17 @@ class Deck extends Model
     }
 
     /** The owner, or someone who joined it while it was shared. */
+    /** Many-to-many: the classes this deck was given to. */
+    public function classrooms(): BelongsToMany
+    {
+        return $this->belongsToMany(Classroom::class)->withTimestamps();
+    }
+
     public function canBePlayedBy(?User $user): bool
     {
         return $this->isOwnedBy($user)
-            || ($user !== null && $this->share_code !== null && $this->members()->whereKey($user->id)->exists());
+            || ($user !== null && $this->share_code !== null && $this->members()->whereKey($user->id)->exists())
+            || ($user !== null && $this->classrooms()->whereHas('students', fn ($q) => $q->whereKey($user->id))->exists());
     }
 
     /**

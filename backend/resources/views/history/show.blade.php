@@ -28,6 +28,14 @@
         </div>
     </section>
 
+    @if ($newBadges !== [])
+        <section class="card new-badges">
+            <h2>🎉 {{ trans_choice('app.badges.new', count($newBadges)) }}</h2>
+            @include('partials.badges', ['badges' => $newBadges])
+            <p class="small"><a href="{{ route('profile.edit') }}#badges">{{ __('app.badges.title') }} &rarr;</a></p>
+        </section>
+    @endif
+
     @php $misses = $play->misses(); @endphp
     @if ($misses !== [])
         <section class="card practice-card">

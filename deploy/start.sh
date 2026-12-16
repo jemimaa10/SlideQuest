@@ -20,6 +20,10 @@ rm -rf /app/storage/app
 ln -s "$DATA/app" /app/storage/app
 
 cd /app
+# a copy of the database before any migration touches it (kept in $DATA/app/backups)
+if [ -s "$DB_DATABASE" ]; then
+    php artisan slidequest:backup || true
+fi
 php artisan migrate --force
 if [ "$SEED_DEMO" = "true" ]; then
     php artisan db:seed --force
@@ -34,5 +38,7 @@ php artisan view:cache
 
 # the worker that turns uploaded slides into questions
 php artisan queue:work --sleep=2 --tries=1 --timeout=600 &
+# the clock for scheduled work: the nightly database backup
+php artisan schedule:work &
 
 exec frankenphp run --config /etc/caddy/Caddyfile

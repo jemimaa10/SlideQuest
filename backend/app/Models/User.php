@@ -55,6 +55,18 @@ class User extends Authenticatable
         return $this->belongsToMany(Deck::class)->withTimestamps();
     }
 
+    /** One-to-many: the classes this user teaches. */
+    public function teaching(): HasMany
+    {
+        return $this->hasMany(Classroom::class);
+    }
+
+    /** Many-to-many: the classes this user joined as a student. */
+    public function classrooms(): BelongsToMany
+    {
+        return $this->belongsToMany(Classroom::class)->withTimestamps();
+    }
+
     /** One-to-many: every game this user started. */
     public function plays(): HasMany
     {

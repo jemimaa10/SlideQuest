@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Models\Play;
+use App\Support\Achievements;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\View\View;
@@ -25,7 +26,7 @@ class HistoryController extends Controller
         abort_unless($play->isFinished(), 404);
         $play->load('deck');
 
-        return view('history.show', ['play' => $play]);
+        return view('history.show', ['play' => $play, 'newBadges' => Achievements::newWith($play)]);
     }
 
     public function destroy(Play $play): RedirectResponse

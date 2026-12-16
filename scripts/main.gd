@@ -191,10 +191,14 @@ var active_mode := ""
 ## Keys of the items played at computers so far (PackBuilder), so none repeat.
 var used_items := {}
 var modes_played: Array = []
+## A game left halfway, as the website saved it (see _save_progress); empty if none.
+var saved_progress := {}
 var total_correct := 0
 var total_questions := 0
 
 var window: CanvasLayer
+## Phone or tablet: bigger buttons, a Use button, no keyboard hints.
+var touch := false
 var sfx: Node
 var radar: Control
 var map_layer: CanvasLayer
@@ -217,6 +221,7 @@ func _ready() -> void:
 	api_url = _load_api_url()
 	play_token = _load_play_token()
 	I18n.setup(_url_or_arg("lang", "en"))
+	touch = DisplayServer.is_touchscreen_available() or "--touch" in OS.get_cmdline_user_args()
 	_load_tiles()
 	map_id = _load_map_id()
 	_load_map(MAPS_DIR + map_id + ".json")
@@ -238,6 +243,7 @@ func _ready() -> void:
 	_build_hud()
 	window = StationWindow.new()
 	window.sfx = sfx
+	window.touch = touch
 	add_child(window)
 	window.finished.connect(_on_station_finished)
 	_update_room()
@@ -1036,6 +1042,7 @@ func _on_station_finished(correct: int, total: int) -> void:
 		if not station.boss:
 			_set_tile(props, active_station, _prop_tile(active_station, "pc_done"))
 			fx.station_done(active_station)
+			_save_progress()
 			var left := computers_left()
 			if left == 0:
 				_open_boss_door()
@@ -1045,6 +1052,68 @@ func _on_station_finished(correct: int, total: int) -> void:
 	_update_progress()
 	if station.boss:
 		_show_end_screen()
+
+
+## Send the game so far to the website after each computer, so a closed tab or a
+## phone that went to sleep carries on from here (api/plays/TOKEN/progress).
+func _save_progress() -> void:
+	if play_token == "":
+		return
+	var done := []
+	for cell in stations:
+		if stations[cell].done and not stations[cell].boss:
+			done.append("%d,%d" % [cell.x, cell.y])
+	_post_json("%s/api/plays/%s/progress" % [api_url, play_token.uri_encode()], {
+		"done": done,
+		"results": station_results,
+		"used": used_items.keys(),
+		"modes": modes_played,
+		"cell": [player_cell.x, player_cell.y],
+	})
+
+
+## Put back a saved game: cleared computers, their results, the questions already
+## asked and where the player stood.
+func _restore_progress(saved: Dictionary) -> void:
+	for key in saved.get("done", []):
+		var xy := str(key).split(",")
+		var cell := Vector2i(int(xy[0]), int(xy[1])) if xy.size() == 2 else NO_CELL
+		if not stations.has(cell) or stations[cell].boss:
+			continue
+		stations[cell].done = true
+		markers[cell].visible = false
+		_set_tile(props, cell, _prop_tile(cell, "pc_done"))
+		fx.station_done(cell)
+	for row in saved.get("results", []):
+		if not row is Dictionary:
+			continue
+		var clean: Dictionary = row.duplicate(true)
+		clean.correct = int(row.get("correct", 0))
+		clean.total = int(row.get("total", 0))
+		for miss in clean.get("missed", []):
+			miss.slide = int(miss.get("slide", 0))
+		station_results.append(clean)
+		total_correct += clean.correct
+		total_questions += clean.total
+	for key in saved.get("used", []):
+		used_items[str(key)] = true
+	for mode in saved.get("modes", []):
+		if not mode in modes_played:
+			modes_played.append(str(mode))
+	var spot: Array = saved.get("cell", [])
+	if spot.size() == 2:
+		var cell := Vector2i(int(spot[0]), int(spot[1]))
+		if _walkable(cell):
+			player_cell = cell
+			player.position = _cell_center(cell)
+			_enter_level(level_of(cell))
+			camera.reset_smoothing()
+			_update_room()
+	_update_progress()
+	if computers_left() == 0:
+		_open_boss_door()
+	else:
+		show_toast(tr("Welcome back! %d computers left. Your radar shows where.") % computers_left(), 4.5)
 
 
 ## Name of the room the boss waits in ("Exam Hall", "Reactor Core").
@@ -1163,6 +1232,8 @@ func _build_hud() -> void:
 	hint.offset_right = -10
 	hint.offset_top = -20
 	hint.offset_bottom = -4
+	# on a touch screen the keys mean nothing; the website page explains tapping
+	hint.visible = not touch
 	hud.add_child(hint)
 
 	radar = Radar.new()
@@ -1210,7 +1281,16 @@ func _build_hud() -> void:
 	hud.add_child(music_button)
 
 	# on phones and tablets: a big button to use a computer or talk (E on a keyboard)
-	if DisplayServer.is_touchscreen_available() or "--touch" in OS.get_cmdline_user_args():
+	if touch:
+		# fingers need bigger targets than a mouse
+		map_button.text = "Map"
+		map_button.add_theme_font_size_override("font_size", 13)
+		map_button.offset_left = 24
+		map_button.offset_right = 96
+		map_button.offset_top -= 12
+		music_button.add_theme_font_size_override("font_size", 13)
+		music_button.offset_left = -86
+		music_button.offset_bottom = 36
 		var use_button := Button.new()
 		use_button.text = "Use"
 		use_button.add_theme_font_size_override("font_size", 14)
@@ -1351,6 +1431,7 @@ func _build_title_screen() -> void:
 	if play_token == "":
 		server_label.text = "Playing the sample slides. Upload your own on the SlideQuest website."
 		start.grab_focus.call_deferred()
+		_tell_page("slidequest:ready")
 		return
 	start.disabled = true
 	server_label.text = "Loading your slides..."
@@ -1368,11 +1449,23 @@ func _load_play_pack(deck_label: Label, server_label: Label, start: Button) -> v
 		var greeting := "Practice: only the questions from the slides you missed. Good luck, %s!" if data.get("practice", false) \
 			else "Good luck, %s! Your result goes to your history."
 		server_label.text = tr(greeting) % data.get("player", "")
+		if data.get("progress") is Dictionary and not (data.progress.get("done", []) as Array).is_empty():
+			saved_progress = data.progress
+			server_label.text = tr("Welcome back, %s! %d of %d computers are done already.") \
+				% [data.get("player", ""), (saved_progress.done as Array).size(), _computers_total()]
+			start.text = "Continue"
 	else:
 		play_token = ""
 		server_label.text = "This game could not be loaded (it may be finished already), so the sample slides are used."
 	start.disabled = false
 	start.grab_focus()
+	_tell_page("slidequest:ready")
+
+
+## A message to the website page around the game (resources/views/plays/show.blade.php).
+func _tell_page(type: String) -> void:
+	if OS.has_feature("web"):
+		JavaScriptBridge.eval("window.parent.postMessage({type: %s}, window.location.origin)" % JSON.stringify(type), true)
 
 
 func _start_game() -> void:
@@ -1381,6 +1474,9 @@ func _start_game() -> void:
 		title_layer = null
 	started = true
 	sfx.play_music("lab" if theme == "lab" else "campus")
+	if not saved_progress.is_empty():
+		_restore_progress(saved_progress)
+		return
 	show_toast(tr("Today's slides: %s. Talk to the people here, or follow the yellow dots on your radar.") % pack.get("deck", ""), 5.0)
 
 

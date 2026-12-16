@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
 use App\Http\Requests\FinishPlayRequest;
+use App\Http\Requests\SaveProgressRequest;
 use App\Models\Play;
 use Illuminate\Http\JsonResponse;
 
@@ -31,6 +32,8 @@ class PlayApiController extends Controller
             'practice' => $play->practice,
             'player' => $play->user->name,
             'map' => $play->map,
+            // a game left halfway carries on from here
+            'progress' => $play->progress,
         ]);
     }
 
@@ -51,6 +54,15 @@ class PlayApiController extends Controller
         }
 
         return $chosen;
+    }
+
+    /** Saved after every computer, so a closed tab or a sleeping phone loses nothing. */
+    public function progress(SaveProgressRequest $request, Play $play): JsonResponse
+    {
+        abort_if($play->isFinished(), 409, 'This game is already finished.');
+        $play->update(['progress' => $request->safe()->only(['done', 'results', 'used', 'modes', 'cell'])]);
+
+        return response()->json(['saved' => true]);
     }
 
     public function finish(FinishPlayRequest $request, Play $play): JsonResponse

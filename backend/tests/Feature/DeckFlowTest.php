@@ -7,7 +7,9 @@ use App\Models\User;
 use App\Support\MinimalPptx;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Sleep;
 use Tests\TestCase;
 
 /** Upload -> generate -> review: each user works on their own decks. */
@@ -36,6 +38,32 @@ class DeckFlowTest extends TestCase
         $response->assertRedirect("/decks/{$deck->id}");
 
         return $deck;
+    }
+
+    public function test_a_busy_ai_puts_the_deck_back_in_line_instead_of_failing(): void
+    {
+        Sleep::fake();
+        config(['slidequest.extractor' => 'gemini', 'slidequest.gemini.key' => 'test-key', 'slidequest.gemini.base_url' => 'https://gemini.example/v1beta']);
+        Http::fake(['gemini.example/*' => Http::response(['error' => ['message' => 'Quota exceeded.']], 429)]);
+
+        $deck = $this->upload()->fresh();
+
+        $this->assertSame(Deck::QUEUED, $deck->status);
+        $this->assertNotNull($deck->retry_at);
+        $this->assertTrue($deck->retry_at->isFuture());
+        $this->actingAs($this->user)->get("/decks/{$deck->id}")->assertOk()->assertSee(__('app.decks.ai_busy'));
+    }
+
+    public function test_a_wrong_api_key_still_fails_at_once(): void
+    {
+        Sleep::fake();
+        config(['slidequest.extractor' => 'gemini', 'slidequest.gemini.key' => 'bad', 'slidequest.gemini.base_url' => 'https://gemini.example/v1beta']);
+        Http::fake(['gemini.example/*' => Http::response(['error' => ['message' => 'API key not valid.']], 400)]);
+
+        $deck = $this->upload()->fresh();
+
+        $this->assertSame(Deck::FAILED, $deck->status);
+        $this->assertNull($deck->retry_at);
     }
 
     public function test_guests_are_sent_to_the_login_page(): void

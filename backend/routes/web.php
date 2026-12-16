@@ -2,6 +2,8 @@
 
 use App\Http\Controllers\AdminController;
 use App\Http\Controllers\Auth\GoogleController;
+use App\Http\Controllers\BackupController;
+use App\Http\Controllers\ClassroomController;
 use App\Http\Controllers\Auth\LoginController;
 use App\Http\Controllers\Auth\PasswordResetController;
 use App\Http\Controllers\Auth\RegisterController;
@@ -62,9 +64,28 @@ Route::middleware('auth')->group(function () {
     });
     Route::get('/history', [HistoryController::class, 'index'])->name('history.index');
 
+    // Classes: a lecturer gives decks to a class and sees every student's scores
+    Route::get('/classes', [ClassroomController::class, 'index'])->name('classes.index');
+    Route::post('/classes', [ClassroomController::class, 'store'])->name('classes.store');
+    Route::post('/classes/join', [ClassroomController::class, 'join'])->name('classes.join');
+    Route::get('/classes/join/{code}', [ClassroomController::class, 'joinLink'])->where('code', '[A-Za-z0-9]{4,12}')->name('classes.join.link');
+    Route::get('/classes/{classroom}', [ClassroomController::class, 'show'])->middleware('can:view,classroom')->name('classes.show');
+    Route::post('/classes/{classroom}/leave', [ClassroomController::class, 'leave'])->middleware('can:view,classroom')->name('classes.leave');
+    Route::middleware('can:manage,classroom')->group(function () {
+        Route::delete('/classes/{classroom}', [ClassroomController::class, 'destroy'])->name('classes.destroy');
+        Route::post('/classes/{classroom}/decks', [ClassroomController::class, 'addDeck'])->name('classes.decks.store');
+        Route::delete('/classes/{classroom}/decks/{deck}', [ClassroomController::class, 'removeDeck'])->name('classes.decks.destroy');
+        Route::delete('/classes/{classroom}/students/{user}', [ClassroomController::class, 'removeStudent'])->name('classes.students.destroy');
+        Route::get('/classes/{classroom}/export', [ClassroomController::class, 'export'])->name('classes.export');
+    });
+
     Route::get('/profile', [ProfileController::class, 'edit'])->name('profile.edit');
     Route::put('/profile', [ProfileController::class, 'update'])->name('profile.update');
     Route::put('/profile/password', [ProfileController::class, 'password'])->name('profile.password');
 
-    Route::get('/admin', AdminController::class)->middleware('admin')->name('admin');
+    Route::middleware('admin')->group(function () {
+        Route::get('/admin', AdminController::class)->name('admin');
+        Route::post('/admin/backups', [BackupController::class, 'store'])->name('admin.backups.store');
+        Route::get('/admin/backups/{name}', [BackupController::class, 'show'])->name('admin.backups.show');
+    });
 });

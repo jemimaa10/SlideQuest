@@ -68,12 +68,13 @@ class DeckController extends Controller
     {
         $user = $request->user();
         $deck->load(['plays' => fn ($q) => $q->where('user_id', $user->id)->finished()->latest('finished_at')->take(5)]);
+        $resume = $user->plays()->inProgress()->where('deck_id', $deck->id)->with('deck')->latest('updated_at')->first();
         if (! $deck->isOwnedBy($user)) {
-            return view('decks.shared', ['deck' => $deck, 'leaderboard' => $deck->leaderboard()]);
+            return view('decks.shared', ['deck' => $deck, 'leaderboard' => $deck->leaderboard(), 'resume' => $resume]);
         }
         $deck->load('members:id,name,username');
 
-        return view('decks.show', ['deck' => $deck, 'leaderboard' => $deck->leaderboard()]);
+        return view('decks.show', ['deck' => $deck, 'leaderboard' => $deck->leaderboard(), 'resume' => $resume]);
     }
 
     /** Save the review form; with action=play, start a game on the saved deck too. */

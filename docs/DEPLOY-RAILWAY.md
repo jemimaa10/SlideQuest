@@ -34,6 +34,12 @@ Setelah status **Active**, buka alamatnya. Deploy pertama sekitar 3 sampai 5 men
 - Ubah kode website: cukup `git push`. Railway deploy ulang sendiri.
 - Ubah kode game: jalankan `tools\export_web.cmd` dulu, lalu commit dan push folder `backend/public/game`.
 
+## Cadangan database
+
+Database disalin otomatis tiap malam dan sebelum setiap deploy, ke folder `backups` di volume
+(7 salinan terbaru disimpan). Sesekali buka **Admin → Cadangan database → Unduh** dan simpan
+file-nya di laptop atau Google Drive, supaya tetap aman walau volume Railway rusak.
+
 ## Catatan paket gratis
 
 - Kredit $5 per bulan, RAM 0,5 GB, volume 500 MB. Cukup untuk demo dan tugas kuliah.

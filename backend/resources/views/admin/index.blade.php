@@ -51,4 +51,26 @@
             @endforeach
         </section>
     </div>
+
+    <section class="card">
+        <div class="row between">
+            <div>
+                <h2>{{ __('app.admin.backups') }}</h2>
+                <p class="muted small">{{ __('app.admin.backups_hint', ['keep' => \App\Support\Backups::KEEP]) }}</p>
+            </div>
+            <form method="post" action="{{ route('admin.backups.store') }}">
+                @csrf
+                <button class="button button-primary">{{ __('app.admin.backup_now') }}</button>
+            </form>
+        </div>
+        @error('backup')<p class="notice notice-bad">{{ $message }}</p>@enderror
+        @forelse ($backups as $backup)
+            <div class="mini-row">
+                <span>{{ $backup['name'] }} <span class="muted small">· {{ max(1, (int) round($backup['size'] / 1024)) }} KB · {{ \Illuminate\Support\Carbon::createFromTimestamp($backup['time'])->diffForHumans() }}</span></span>
+                <a class="button button-small" href="{{ route('admin.backups.show', $backup['name']) }}">{{ __('app.admin.download') }}</a>
+            </div>
+        @empty
+            <p class="muted">{{ __('app.admin.no_backups') }}</p>
+        @endforelse
+    </section>
 @endsection

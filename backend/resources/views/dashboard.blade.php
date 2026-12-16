@@ -11,6 +11,8 @@
         <a href="{{ route('decks.create') }}" class="button button-primary">+ {{ __('app.decks.upload') }}</a>
     </section>
 
+    @include('partials.resume')
+
     <section class="stats">
         <x-stat :label="__('app.dashboard.decks')" :value="$stats['decks']" />
         <x-stat :label="__('app.dashboard.plays')" :value="$stats['plays']" />

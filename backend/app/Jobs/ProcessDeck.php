@@ -10,12 +10,20 @@ use Illuminate\Foundation\Queue\Queueable;
 use Illuminate\Support\Facades\Log;
 use Throwable;
 
-/** Runs the slide pipeline for one uploaded deck, off the web request. */
+/**
+ * Runs the slide pipeline for one uploaded deck, off the web request.
+ *
+ * When the AI is busy (free quota used up, overloaded, no connection) the deck waits
+ * in the queue and is tried again by itself a few minutes later, instead of failing.
+ */
 class ProcessDeck implements ShouldQueue
 {
     use Queueable;
 
-    public int $tries = 1;
+    /** Seconds to wait before each new try while the AI is busy. */
+    public const BUSY_DELAYS = [60, 180, 420, 900];
+
+    public int $tries = 5;
 
     public int $timeout = 600;
 
@@ -29,11 +37,19 @@ class ProcessDeck implements ShouldQueue
         if ($deck === null) {
             return;
         }
-        $deck->update(['status' => Deck::PROCESSING, 'error' => null]);
+        $deck->update(['status' => Deck::PROCESSING, 'error' => null, 'retry_at' => null]);
 
         try {
             $pipeline->run($deck);
         } catch (PipelineException $e) {
+            $tried = $this->attempts();
+            if ($e->busy && $tried <= count(self::BUSY_DELAYS)) {
+                $delay = self::BUSY_DELAYS[$tried - 1];
+                $deck->update(['status' => Deck::QUEUED, 'error' => $e->getMessage(), 'retry_at' => now()->addSeconds($delay)]);
+                $this->release($delay);
+
+                return;
+            }
             $deck->update(['status' => Deck::FAILED, 'error' => $e->getMessage()]);
         } catch (Throwable $e) {
             Log::error('Deck processing failed', ['deck' => $deck->id, 'exception' => $e]);

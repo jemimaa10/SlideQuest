@@ -17,6 +17,7 @@
                 <a href="{{ route('dashboard') }}" @class(['active' => request()->routeIs('dashboard')])>{{ __('app.nav.dashboard') }}</a>
                 <a href="{{ route('decks.index') }}" @class(['active' => request()->routeIs('decks.*', 'plays.*')])>{{ __('app.nav.decks') }}</a>
                 <a href="{{ route('history.index') }}" @class(['active' => request()->routeIs('history.*')])>{{ __('app.nav.history') }}</a>
+                <a href="{{ route('classes.index') }}" @class(['active' => request()->routeIs('classes.*')])>{{ __('app.nav.classes') }}</a>
                 @if (auth()->user()->is_admin)
                     <a href="{{ route('admin') }}" @class(['active' => request()->routeIs('admin')])>{{ __('app.nav.admin') }}</a>
                 @endif

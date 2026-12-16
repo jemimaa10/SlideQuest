@@ -15,8 +15,14 @@
         <section class="card center">
             <h1>{{ $deck->title }}</h1>
             <div class="loader"></div>
-            <p class="working">{{ __('app.decks.working') }}</p>
-            <p class="muted small">{{ __('app.decks.working_hint') }}</p>
+            @if ($deck->status === \App\Models\Deck::QUEUED && $deck->retry_at)
+                {{-- the AI was busy: the queue tries again by itself --}}
+                <p class="working">{{ __('app.decks.ai_busy') }}</p>
+                <p class="muted small">{{ __('app.decks.ai_busy_hint', ['minutes' => max(1, (int) ceil(now()->diffInSeconds($deck->retry_at, false) / 60))]) }}</p>
+            @else
+                <p class="working">{{ __('app.decks.working') }}</p>
+                <p class="muted small">{{ __('app.decks.working_hint') }}</p>
+            @endif
         </section>
     @elseif ($deck->status === \App\Models\Deck::FAILED)
         <section class="card">
@@ -54,6 +60,8 @@
                 <a class="button button-play button-big" href="{{ route('plays.create', $deck) }}">▶ {{ __('app.play.play_now') }}</a>
             @endif
         </section>
+
+        @include('partials.resume')
 
         @if ($deck->plays->isNotEmpty())
             <section class="card">

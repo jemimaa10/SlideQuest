@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Models\Deck;
 use App\Models\Play;
 use App\Models\User;
+use App\Support\Backups;
 use Illuminate\View\View;
 
 /** Admin page: how the site is used, and how much of the AI quota goes where. */
@@ -27,6 +28,7 @@ class AdminController extends Controller
             ],
             'users' => User::withCount(['decks', 'plays' => fn ($q) => $q->finished()])->latest()->paginate(15),
             'decks' => Deck::with('user:id,name,username')->latest()->take(10)->get(),
+            'backups' => Backups::all(),
         ]);
     }
 }

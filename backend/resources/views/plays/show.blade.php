@@ -21,6 +21,18 @@
     @if ($gameBuilt)
         <div class="game-frame" id="game-frame">
             <iframe id="game" src="{{ $gameUrl }}" title="SlideQuest" allow="autoplay; fullscreen"></iframe>
+            {{-- shown until the game says it is ready (scripts/main.gd, _tell_page) --}}
+            <div class="game-loading" id="game-loading">
+                <strong class="game-loading-title">SlideQuest</strong>
+                <div class="loading-bar"><span></span></div>
+                <p class="small">{{ __('app.play.loading') }}</p>
+                @if ($tips !== [])
+                    <div class="loading-tip">
+                        <span class="small">💡 {{ __('app.play.did_you_know') }}</span>
+                        <p id="loading-tip">{{ $tips[0] }}</p>
+                    </div>
+                @endif
+            </div>
             <button type="button" class="exit-full" data-fullscreen-exit>&times; {{ __('app.play.exit_fullscreen') }}</button>
             {{-- phones held upright: the game needs landscape --}}
             <div class="rotate-hint">
@@ -42,11 +54,32 @@
     <script>
         // The game tells this page when the result is saved (see scripts/main.gd, _report_result).
         window.addEventListener('message', function (event) {
-            if (event.origin !== window.location.origin || !event.data || event.data.type !== 'slidequest:finished') return;
+            if (event.origin !== window.location.origin || !event.data) return;
+            if (event.data.type === 'slidequest:ready') {
+                hideLoading();
+                return;
+            }
+            if (event.data.type !== 'slidequest:finished') return;
             const link = document.getElementById('result-link');
             if (event.data.history_url) link.href = event.data.history_url;
             link.classList.remove('hidden');
         });
+
+        // The loading cover: a new fact from the slides every few seconds until the game is ready.
+        const loading = document.getElementById('game-loading');
+        const tips = @json($tips);
+        let tipIndex = 0;
+        const tipTimer = tips.length > 1 ? setInterval(function () {
+            tipIndex = (tipIndex + 1) % tips.length;
+            document.getElementById('loading-tip').textContent = tips[tipIndex];
+        }, 4500) : null;
+        function hideLoading() {
+            if (!loading) return;
+            loading.classList.add('done');
+            clearInterval(tipTimer);
+        }
+        // never keep the game covered for good, whatever happens
+        setTimeout(hideLoading, 45000);
 
         // Full screen. Phones and tablets get the game alone on the screen, turned to landscape where the
         // browser allows it. iPhone Safari cannot make a page element full screen, so there the frame just

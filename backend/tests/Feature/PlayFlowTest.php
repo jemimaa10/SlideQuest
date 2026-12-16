@@ -81,6 +81,38 @@ class PlayFlowTest extends TestCase
         $this->postJson("/api/plays/{$play->token}/finish", ['correct' => 10, 'total' => 10, 'results' => []])->assertStatus(409);
     }
 
+    public function test_a_game_left_halfway_carries_on(): void
+    {
+        $play = $this->startPlay();
+        $progress = [
+            'done' => ['12,7', '30,4'],
+            'results' => [['room' => 'Library', 'mode' => 'mcq', 'correct' => 2, 'total' => 3, 'missed' => [['text' => 'Stack?', 'slide' => 3]]]],
+            'used' => ['def:stack'],
+            'modes' => ['mcq'],
+            'cell' => [14, 8],
+        ];
+        $this->postJson("/api/plays/{$play->token}/progress", $progress)->assertOk();
+
+        // the game opened again gets it back
+        $this->getJson("/api/plays/{$play->token}")->assertOk()
+            ->assertJsonPath('progress.done', ['12,7', '30,4'])
+            ->assertJsonPath('progress.cell', [14, 8]);
+        // the website offers to carry on
+        $this->get('/')->assertOk()->assertSee(__('app.resume.title'))->assertSee(route('plays.show', $play));
+        $this->get("/decks/{$this->deck->id}")->assertOk()->assertSee(route('plays.show', $play));
+
+        // bad state is turned away
+        $this->postJson("/api/plays/{$play->token}/progress", ['done' => ['x'], 'results' => [], 'used' => [], 'modes' => ['dance'], 'cell' => [1]])
+            ->assertUnprocessable()->assertJsonValidationErrors(['done.0', 'modes.0', 'cell']);
+
+        // finishing clears it and the offer goes away
+        $this->travel(2)->minutes();
+        $this->postJson("/api/plays/{$play->token}/finish", ['correct' => 2, 'total' => 3, 'results' => $progress['results']])->assertOk();
+        $this->assertNull($play->fresh()->progress);
+        $this->get('/')->assertDontSee(__('app.resume.title'));
+        $this->postJson("/api/plays/{$play->token}/progress", $progress)->assertStatus(409);
+    }
+
     public function test_the_player_picks_a_map_before_playing(): void
     {
         $this->actingAs($this->user)->get("/decks/{$this->deck->id}/play")

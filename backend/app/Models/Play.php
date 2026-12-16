@@ -21,6 +21,7 @@ use Illuminate\Support\Str;
  * @property int $total
  * @property int $stars
  * @property array|null $results
+ * @property array|null $progress
  * @property \Illuminate\Support\Carbon|null $finished_at
  */
 class Play extends Model
@@ -28,7 +29,10 @@ class Play extends Model
     public const PLAYING = 'playing';
     public const FINISHED = 'finished';
 
-    protected $fillable = ['user_id', 'deck_id', 'map', 'practice', 'focus_slides', 'token', 'status', 'correct', 'total', 'stars', 'results', 'finished_at'];
+    /** The kinds of computer in the game. */
+    public const MODES = ['mcq', 'term_match', 'order_up', 'sort', 'boss'];
+
+    protected $fillable = ['user_id', 'deck_id', 'map', 'practice', 'focus_slides', 'token', 'status', 'correct', 'total', 'stars', 'results', 'progress', 'finished_at'];
 
     protected $hidden = ['token'];
 
@@ -36,6 +40,7 @@ class Play extends Model
     {
         return [
             'results' => 'array',
+            'progress' => 'array',
             'practice' => 'boolean',
             'focus_slides' => 'array',
             'finished_at' => 'datetime',
@@ -57,6 +62,18 @@ class Play extends Model
     public function deck(): BelongsTo
     {
         return $this->belongsTo(Deck::class);
+    }
+
+    /** @param  Builder<Play>  $query */
+    public function scopeInProgress(Builder $query): void
+    {
+        $query->where('status', self::PLAYING)->whereNotNull('progress');
+    }
+
+    /** Computers already cleared in a game in progress. */
+    public function doneCount(): int
+    {
+        return count($this->progress['done'] ?? []);
     }
 
     /** @param  Builder<Play>  $query */
@@ -142,6 +159,7 @@ class Play extends Model
             'stars' => self::starsFor($correct, $total),
             'results' => array_values($results),
             'finished_at' => now(),
+            'progress' => null,
         ]);
     }
 }
