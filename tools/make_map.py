@@ -10,7 +10,7 @@ escalator can be reached from the start, and nothing blocks a doorway.
 Writes the map, and with --preview a picture of each floor in tools/previews/
 (not used by the game).
 
-Map characters (see README.md, "Map format"):
+Map characters (see docs/DETAILS.md, "Map format"):
   #  wall              .  floor            D  doorway        :  opening to the floor below
   ^  escalator up      V  escalator down   @  start          C / B  computer / boss terminal
   n  person            E / L  entrance / Exam Hall door      W M T K O  window, whiteboard, TV, clock, poster
