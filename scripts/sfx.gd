@@ -4,18 +4,18 @@ extends Node
 ## (user://settings.cfg, which the browser keeps in its storage).
 
 const SOUNDS := {
-	"select": preload("res://assets/sfx/select.wav"),
-	"correct": preload("res://assets/sfx/correct.wav"),
-	"wrong": preload("res://assets/sfx/wrong.wav"),
-	"hit": preload("res://assets/sfx/hit.wav"),
-	"hurt": preload("res://assets/sfx/hurt.wav"),
-	"door": preload("res://assets/sfx/door.wav"),
-	"win": preload("res://assets/sfx/win.wav"),
-	"step": preload("res://assets/sfx/step.wav"),
+	"select": preload("res://assets/sfx/select.ogg"),
+	"correct": preload("res://assets/sfx/correct.ogg"),
+	"wrong": preload("res://assets/sfx/wrong.ogg"),
+	"hit": preload("res://assets/sfx/hit.ogg"),
+	"hurt": preload("res://assets/sfx/hurt.ogg"),
+	"door": preload("res://assets/sfx/door.ogg"),
+	"win": preload("res://assets/sfx/win.ogg"),
+	"step": preload("res://assets/sfx/step.ogg"),
 }
 const MUSIC := {
-	"campus": preload("res://assets/sfx/music_campus.wav"),
-	"lab": preload("res://assets/sfx/music_lab.wav"),
+	"campus": preload("res://assets/sfx/music_campus.ogg"),
+	"lab": preload("res://assets/sfx/music_lab.ogg"),
 }
 const SETTINGS_PATH := "user://settings.cfg"
 const MUSIC_DB := -14.0
