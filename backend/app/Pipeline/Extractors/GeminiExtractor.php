@@ -5,54 +5,180 @@ namespace App\Pipeline\Extractors;
 use App\Pipeline\PipelineException;
 use App\Pipeline\SlideCleaner;
 use Illuminate\Http\Client\ConnectionException;
-use Illuminate\Http\Client\RequestException;
+use Illuminate\Http\Client\Pool;
 use Illuminate\Http\Client\Response;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Sleep;
+use Throwable;
 
 /**
  * Asks Gemini for game items, one request per chunk of slides. The response
  * is forced into a JSON schema, so it always parses; the content is still
  * checked by PackValidator.
+ *
+ * Built to be quick and to ride out a busy Gemini:
+ *   - every chunk is sent at once (up to $concurrency at a time), not one by one
+ *   - thinking is switched off (thinkingBudget 0) for models that allow it
+ *   - a chunk that gets "busy" (503), "too many requests" (429) or no connection is
+ *     sent again after a growing pause; after two tries it goes to the fallback model
+ *   - a chunk that still fails does not sink the others: extractMany returns its error
  */
 class GeminiExtractor implements Extractor
 {
+    /** Pause before each new round of retries, in milliseconds. */
+    public const BACKOFF_MS = [3000, 8000, 15000];
+
+    /** Rounds sent to the main model before the fallback model takes over. */
+    private const MAIN_MODEL_ROUNDS = 2;
+
+    /** Models that refused the thinking setting: it is left out for them from then on. */
+    private array $noThinking = [];
+
+    private bool $usedFallback = false;
+
     public function __construct(
         private string $apiKey,
         private string $model,
         private string $baseUrl,
         private int $timeout = 90,
+        private ?string $fallbackModel = null,
+        private ?int $thinkingBudget = 0,
+        private int $concurrency = 4,
     ) {
     }
 
     public function name(): string
     {
-        return 'gemini:'.$this->model;
+        return 'gemini:'.$this->model.($this->usedFallback ? '+'.$this->fallbackModel : '');
     }
 
     public function extract(array $slides): array
     {
-        $body = [
-            'contents' => [['role' => 'user', 'parts' => [['text' => $this->prompt($slides)]]]],
-            'generationConfig' => [
-                'temperature' => 0.3,
-                'responseMimeType' => 'application/json',
-                'responseSchema' => self::schema(),
-            ],
-        ];
+        $result = $this->extractMany([$slides])[0];
+        if ($result instanceof PipelineException) {
+            throw $result;
+        }
 
-        try {
-            $response = Http::withHeaders(['x-goog-api-key' => $this->apiKey])
+        return $result;
+    }
+
+    /**
+     * Every chunk at once. One entry per chunk, in order: its items, or the
+     * PipelineException that says why that chunk failed.
+     *
+     * @param  array<int, array>  $chunks
+     * @return array<int, array|PipelineException>
+     */
+    public function extractMany(array $chunks): array
+    {
+        $chunks = array_values($chunks);
+        $results = [];
+        $pending = array_keys($chunks);
+        $rounds = count(self::BACKOFF_MS) + 1;
+
+        for ($round = 0; $round < $rounds && $pending !== []; $round++) {
+            if ($round > 0) {
+                Sleep::for(self::BACKOFF_MS[$round - 1])->milliseconds();
+            }
+            $model = $round < self::MAIN_MODEL_ROUNDS || ! $this->fallbackModel ? $this->model : $this->fallbackModel;
+            if ($model !== $this->model) {
+                $this->usedFallback = true;
+            }
+            $again = [];
+            foreach (array_chunk($pending, max(1, $this->concurrency)) as $batch) {
+                foreach ($this->send($model, $batch, $chunks) as $index => $outcome) {
+                    [$result, $retry] = $outcome;
+                    $results[$index] = $result;
+                    if ($retry) {
+                        $again[] = $index;
+                    }
+                }
+            }
+            $pending = $again;
+        }
+        ksort($results);
+
+        return $results;
+    }
+
+    /**
+     * Send these chunks to one model side by side.
+     *
+     * @return array<int, array{0: array|PipelineException, 1: bool}> chunk index -> [result, worth retrying]
+     */
+    private function send(string $model, array $batch, array $chunks): array
+    {
+        $url = rtrim($this->baseUrl, '/')."/models/{$model}:generateContent";
+        $responses = Http::pool(fn (Pool $pool) => array_map(
+            fn (int $index) => $pool->as((string) $index)
+                ->withHeaders(['x-goog-api-key' => $this->apiKey])
                 ->timeout($this->timeout)
-                ->retry(3, 2000, fn ($e) => $this->shouldRetry($e), throw: false)
-                ->post(rtrim($this->baseUrl, '/')."/models/{$this->model}:generateContent", $body);
-        } catch (ConnectionException) {
-            throw new PipelineException('Could not reach the Gemini API. Check the internet connection and try again.');
+                ->post($url, $this->body($chunks[$index], $model)),
+            $batch,
+        ));
+
+        $outcomes = [];
+        foreach ($batch as $index) {
+            $response = $responses[(string) $index] ?? null;
+            if (! $response instanceof Response) {
+                $outcomes[$index] = [new PipelineException($this->connectionMessage($response)), true];
+                continue;
+            }
+            if ($response->status() === 400 && $this->thinkingRefused($response, $model)) {
+                // this model does not take the thinking setting: ask again without it
+                $this->noThinking[$model] = true;
+                $retry = Http::withHeaders(['x-goog-api-key' => $this->apiKey])->timeout($this->timeout);
+                try {
+                    $response = $retry->post($url, $this->body($chunks[$index], $model));
+                } catch (ConnectionException $e) {
+                    $outcomes[$index] = [new PipelineException($this->connectionMessage($e)), true];
+                    continue;
+                }
+            }
+            if ($response->status() === 429 || $response->status() >= 500) {
+                $outcomes[$index] = [new PipelineException($this->errorMessage($response)), true];
+                continue;
+            }
+            if ($response->failed()) {
+                $outcomes[$index] = [new PipelineException($this->errorMessage($response)), false];
+                continue;
+            }
+            try {
+                $outcomes[$index] = [$this->parse($response), false];
+            } catch (PipelineException $e) {
+                $outcomes[$index] = [$e, false];
+            }
         }
 
-        if ($response->failed()) {
-            throw new PipelineException($this->errorMessage($response));
+        return $outcomes;
+    }
+
+    private function body(array $slides, string $model): array
+    {
+        $config = [
+            'temperature' => 0.3,
+            'responseMimeType' => 'application/json',
+            'responseSchema' => self::schema(),
+        ];
+        if ($this->thinkingBudget !== null && empty($this->noThinking[$model])) {
+            $config['thinkingConfig'] = ['thinkingBudget' => $this->thinkingBudget];
         }
 
+        return [
+            'contents' => [['role' => 'user', 'parts' => [['text' => $this->prompt($slides)]]]],
+            'generationConfig' => $config,
+        ];
+    }
+
+    private function thinkingRefused(Response $response, string $model): bool
+    {
+        return empty($this->noThinking[$model]) && $this->thinkingBudget !== null
+            && preg_match('/think|invalid argument/i', (string) $response->json('error.message'));
+    }
+
+    /** @return array<int, array<string, mixed>> */
+    private function parse(Response $response): array
+    {
         $text = $response->json('candidates.0.content.parts.0.text');
         if (! is_string($text)) {
             $reason = $response->json('promptFeedback.blockReason') ?? $response->json('candidates.0.finishReason') ?? 'no answer';
@@ -65,6 +191,15 @@ class GeminiExtractor implements Extractor
         }
 
         return self::toItems($data);
+    }
+
+    private function connectionMessage(mixed $error): string
+    {
+        $timedOut = $error instanceof Throwable && str_contains(strtolower($error->getMessage()), 'timed out');
+
+        return $timedOut
+            ? 'Gemini took too long to answer (it may be busy). Try again in a moment.'
+            : 'Could not reach the Gemini API. Check the internet connection and try again.';
     }
 
     /** Gemini's answer shape -> game pack items. */
@@ -158,20 +293,6 @@ Slides:
 PROMPT;
     }
 
-    private function shouldRetry(mixed $exception): bool
-    {
-        if ($exception instanceof ConnectionException) {
-            return true;
-        }
-        if ($exception instanceof RequestException) {
-            $status = $exception->response->status();
-
-            return $status === 429 || $status >= 500;
-        }
-
-        return false;
-    }
-
     private function errorMessage(Response $response): string
     {
         $status = $response->status();
@@ -181,6 +302,7 @@ PROMPT;
             $status === 403 => ' Check GEMINI_API_KEY in backend/.env.',
             $status === 404 => ' Check GEMINI_MODEL in backend/.env.',
             $status === 429 => ' The free quota may be used up; wait a bit and retry.',
+            $status === 503 => ' Gemini is busy right now; try again in a moment.',
             default => '',
         };
 

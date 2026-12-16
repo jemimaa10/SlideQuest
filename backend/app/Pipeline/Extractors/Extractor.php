@@ -15,6 +15,15 @@ interface Extractor
      */
     public function extract(array $slides): array;
 
+    /**
+     * Several chunks; an extractor may send them side by side. One entry per
+     * chunk, in order: its items, or the PipelineException that made it fail.
+     *
+     * @param  array<int, array>  $chunks
+     * @return array<int, array|\App\Pipeline\PipelineException>
+     */
+    public function extractMany(array $chunks): array;
+
     /** Short name stored on the deck, e.g. "gemini:gemini-flash-latest". */
     public function name(): string;
 }

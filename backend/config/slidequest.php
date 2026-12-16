@@ -11,11 +11,17 @@ return [
 
     'gemini' => [
         'key' => env('GEMINI_API_KEY'),
-        // An alias that follows Google's current Flash model. Pin a specific
-        // model name here if you need results that do not change.
-        'model' => env('GEMINI_MODEL', 'gemini-flash-latest'),
+        // Aliases that follow Google's current models. Flash-Lite answers in seconds;
+        // Flash is slower and busier, so it only steps in when Flash-Lite keeps
+        // failing (busy, out of quota). Pin model names here for results that do not change.
+        'model' => env('GEMINI_MODEL', 'gemini-flash-lite-latest'),
+        'fallback_model' => env('GEMINI_FALLBACK_MODEL', 'gemini-flash-latest'),
+        // 0 = no thinking before answering (much faster). Leave empty to let the model decide.
+        'thinking_budget' => env('GEMINI_THINKING_BUDGET', '0') === '' ? null : (int) env('GEMINI_THINKING_BUDGET', '0'),
+        // chunks of one deck sent to Gemini at the same time
+        'concurrency' => (int) env('GEMINI_CONCURRENCY', 4),
         'base_url' => env('GEMINI_BASE_URL', 'https://generativelanguage.googleapis.com/v1beta'),
-        'timeout' => (int) env('GEMINI_TIMEOUT', 90),
+        'timeout' => (int) env('GEMINI_TIMEOUT', 120),
     ],
 
     // Slides are sent to the extractor in chunks of about this many characters.

@@ -29,10 +29,18 @@ Put a Gemini API key in `.env` (free from https://aistudio.google.com/apikey):
 
 ```
 GEMINI_API_KEY=your-key
-GEMINI_MODEL=gemini-flash-latest
+GEMINI_MODEL=gemini-flash-lite-latest
+GEMINI_FALLBACK_MODEL=gemini-flash-latest
 ```
 
 Without a key the app still works, using simple rules, and says so on each deck.
+
+How the AI step is kept quick: Flash-Lite answers in seconds (Flash can take minutes
+when it is busy), thinking is switched off (`GEMINI_THINKING_BUDGET=0`), and every part
+of a deck is sent at the same time (`GEMINI_CONCURRENCY`, 4 by default). When Gemini is
+busy (503) or over quota (429) a part is asked again after 3, 8 and 15 seconds, from the
+third try on with the fallback model. A part that still fails leaves a warning on the
+deck instead of failing it, unless every part failed.
 
 Build the browser version of the game once (from the project folder, needs Godot 4.8
 with its export templates):

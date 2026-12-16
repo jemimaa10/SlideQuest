@@ -32,8 +32,23 @@ class DeckPipeline
         $warnings = [];
         $extractor = $this->extractor($warnings);
         $items = [];
-        foreach ($this->cleaner->chunks($content, (int) config('slidequest.chunk_chars')) as $chunk) {
-            array_push($items, ...$extractor->extract($chunk));
+        $chunks = $this->cleaner->chunks($content, (int) config('slidequest.chunk_chars'));
+        $failed = [];
+        foreach ($extractor->extractMany($chunks) as $index => $result) {
+            if ($result instanceof PipelineException) {
+                $failed[$index + 1] = $result;
+                continue;
+            }
+            array_push($items, ...$result);
+        }
+        if (count($failed) === count($chunks)) {
+            throw reset($failed);
+        }
+        if ($failed !== []) {
+            $warnings[] = sprintf(
+                'Part %s of %d of the slides could not be read (%s). The other parts are fine; "Generate again" retries the whole deck.',
+                implode(', ', array_keys($failed)), count($chunks), reset($failed)->getMessage(),
+            );
         }
 
         $result = $this->validator($slides)->validate($items);
@@ -88,6 +103,9 @@ class DeckPipeline
                     (string) config('slidequest.gemini.model'),
                     (string) config('slidequest.gemini.base_url'),
                     (int) config('slidequest.gemini.timeout'),
+                    config('slidequest.gemini.fallback_model') ?: null,
+                    config('slidequest.gemini.thinking_budget'),
+                    (int) config('slidequest.gemini.concurrency'),
                 );
             }
             $warnings[] = 'No GEMINI_API_KEY is set, so simple rules were used instead of AI. Results will be thin.';

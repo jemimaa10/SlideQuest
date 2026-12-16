@@ -28,6 +28,11 @@ class HeuristicExtractor implements Extractor
         return 'heuristic';
     }
 
+    public function extractMany(array $chunks): array
+    {
+        return array_map(fn (array $chunk) => $this->extract($chunk), array_values($chunks));
+    }
+
     public function extract(array $slides): array
     {
         $items = [];
