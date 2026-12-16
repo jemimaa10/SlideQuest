@@ -12,7 +12,7 @@ From [kenney.nl](https://kenney.nl/assets), by Kenney Vleugels. License: CC0 1.0
 | correct.ogg | Interface Sounds | confirmation_001.ogg |
 | wrong.ogg | Interface Sounds | error_008.ogg |
 | hit.ogg | Impact Sounds | impactPunch_medium_000.ogg |
-| hurt.ogg | Impact Sounds | impactGeneric_light_000.ogg |
+| hurt.ogg | Impact Sounds + Music Jingles | impactPunch_heavy_000.ogg mixed with the first 0.32 s of 8-Bit jingles/jingles_NES15.ogg |
 | step.ogg | Impact Sounds | footstep_concrete_000.ogg |
 | door.ogg | RPG Audio | doorOpen_1.ogg |
 | win.ogg | Music Jingles | Pizzicato jingles/jingles_PIZZI03.ogg |
