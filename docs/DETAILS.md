@@ -126,19 +126,21 @@ A map for another major is another file with its own rooms and props.
 | `scripts/modes/` | One script per game mode, all extending `mode_base.gd`. |
 | `scripts/pack_builder.gd` | Game pack loading and per-mode data. |
 | `scripts/sfx.gd` | Sound effects. |
-| `assets/` | Placeholder pixel art and sounds. |
-| `tools/` | Generators for the placeholder art and sounds, and the self-test. |
+| `assets/` | Placeholder pixel art; real sounds and music (see `assets/sfx/CREDITS.md`). |
+| `tools/` | Generator for the placeholder art, and the self-test. |
 
-### Placeholder art and sound
+### Placeholder art, and the sounds
 
 `assets/tiles.png` (floors, 32x32), `assets/objects.png` (walls and props, 32x48: they rise
 16 px over the cell above), `tiles.json` with the names of both, `assets/player.png`,
-`assets/npcs.png`, `assets/ui/` and `assets/sfx/` are generated, not drawn. Rebuild them with:
+`assets/npcs.png` and `assets/ui/` are generated, not drawn. Rebuild them with:
 
 ```
 python tools/make_placeholder_art.py
-python tools/make_placeholder_sfx.py
 ```
+
+The sounds in `assets/sfx/` are real recordings, all CC0 or public domain; `assets/sfx/CREDITS.md`
+says where each came from. To swap one, keep its file name.
 
 To use real art, replace the files and keep the tile names in `tiles.json`
 (the game looks tiles up by name) and the 3 walk frames of the player.

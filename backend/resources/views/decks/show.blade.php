@@ -2,7 +2,7 @@
 
 @section('title', $deck->title)
 
-@if ($deck->isWorking())
+@if ($deck->isWorking() && ! $deck->isStuck())
     @push('head')
         <meta http-equiv="refresh" content="3">
     @endpush
@@ -11,7 +11,25 @@
 @section('content')
     <p><a href="{{ route('decks.index') }}">&larr; {{ __('app.decks.my_decks') }}</a></p>
 
-    @if ($deck->isWorking())
+    @if ($deck->isStuck())
+        {{-- the job died without saying so: let the owner try again or delete --}}
+        <section class="card">
+            <h1>{{ $deck->title }}</h1>
+            <p class="notice notice-bad">{{ __('app.decks.stuck') }}</p>
+            @if ($deck->isOwnedBy(auth()->user()))
+                <div class="row">
+                    <form method="post" action="{{ route('decks.retry', $deck) }}">
+                        @csrf
+                        <button class="button button-primary">{{ __('app.decks.try_again') }}</button>
+                    </form>
+                    <form method="post" action="{{ route('decks.destroy', $deck) }}" onsubmit="return confirm(@js(__('app.decks.confirm_delete')))">
+                        @csrf @method('DELETE')
+                        <button class="button">{{ __('app.decks.delete') }}</button>
+                    </form>
+                </div>
+            @endif
+        </section>
+    @elseif ($deck->isWorking())
         <section class="card center">
             <h1>{{ $deck->title }}</h1>
             <div class="loader"></div>
@@ -21,7 +39,8 @@
                 <p class="muted small">{{ __('app.decks.ai_busy_hint', ['minutes' => max(1, (int) ceil(now()->diffInSeconds($deck->retry_at, false) / 60))]) }}</p>
             @else
                 <p class="working">{{ __('app.decks.working') }}</p>
-                <p class="muted small">{{ __('app.decks.working_hint') }}</p>
+                {{-- the queue:work tip is for whoever runs the site on their own computer --}}
+                <p class="muted small">{{ app()->isLocal() ? __('app.decks.working_hint') : __('app.decks.working_wait') }}</p>
             @endif
         </section>
     @elseif ($deck->status === \App\Models\Deck::FAILED)

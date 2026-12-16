@@ -35,6 +35,9 @@ class Deck extends Model
     public const READY = 'ready';
     public const FAILED = 'failed';
 
+    /** A job is killed after 10 minutes (ProcessDeck::$timeout); past this a working deck is stuck. */
+    public const STUCK_MINUTES = 12;
+
     protected $fillable = [
         'title', 'original_name', 'file_path', 'status', 'error', 'retry_at', 'share_code',
         'extractor', 'slides', 'pack', 'warnings',
@@ -114,6 +117,23 @@ class Deck extends Model
     public function isWorking(): bool
     {
         return in_array($this->status, [self::QUEUED, self::PROCESSING], true);
+    }
+
+    /**
+     * Still "working" long after any job could have finished: the worker was
+     * stopped or restarted mid-job. Such a deck can be tried again or deleted.
+     */
+    public function isStuck(): bool
+    {
+        if (! $this->isWorking() || $this->updated_at === null) {
+            return false;
+        }
+        // waiting for the AI to be free again: alive until a while after that try was due
+        $lastSign = $this->retry_at !== null && $this->retry_at->gt($this->updated_at)
+            ? $this->retry_at
+            : $this->updated_at;
+
+        return $lastSign->lt(now()->subMinutes(self::STUCK_MINUTES));
     }
 
     public function isEditable(): bool

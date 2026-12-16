@@ -105,7 +105,7 @@ class DeckController extends Controller
 
     public function retry(Request $request, Deck $deck): RedirectResponse
     {
-        abort_if($deck->isWorking(), 409, __('app.decks.already_working'));
+        abort_if($deck->isWorking() && ! $deck->isStuck(), 409, __('app.decks.already_working'));
         // generating again uses the AI quota too
         $limit = (int) config('slidequest.hourly_regenerate_limit');
         $key = 'regenerate:'.$request->user()->id;
@@ -113,9 +113,14 @@ class DeckController extends Controller
             return back()->withErrors(['deck' => __('app.decks.regenerate_limit', ['minutes' => ceil(RateLimiter::availableIn($key) / 60)])]);
         }
         // check and claim in one query, so two clicks at once queue one job, not two
+        // (a stuck deck, whose job died long ago, may be claimed too; one waiting for its
+        // next try at a busy AI is not stuck, see Deck::isStuck)
+        $cutoff = now()->subMinutes(Deck::STUCK_MINUTES);
         $claimed = Deck::whereKey($deck->id)
-            ->whereNotIn('status', [Deck::QUEUED, Deck::PROCESSING])
-            ->update(['status' => Deck::QUEUED, 'error' => null, 'updated_at' => now()]);
+            ->where(fn ($q) => $q->whereNotIn('status', [Deck::QUEUED, Deck::PROCESSING])
+                ->orWhere(fn ($q) => $q->where('updated_at', '<', $cutoff)
+                    ->where(fn ($q) => $q->whereNull('retry_at')->orWhere('retry_at', '<', $cutoff))))
+            ->update(['status' => Deck::QUEUED, 'error' => null, 'retry_at' => null, 'updated_at' => now()]);
         abort_if($claimed === 0, 409, __('app.decks.already_working'));
         RateLimiter::hit($key, 3600);
         ProcessDeck::dispatch($deck->id);

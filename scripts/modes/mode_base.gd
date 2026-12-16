@@ -14,6 +14,8 @@ const COLOR_ACCENT := Color("#5fa8d3")
 var host: Node
 ## Optional line for the result screen, e.g. "Boss defeated!".
 var result_note := ""
+## False when the round was lost (only the boss can be lost); read by main.gd.
+var won := true
 
 
 func _init() -> void:

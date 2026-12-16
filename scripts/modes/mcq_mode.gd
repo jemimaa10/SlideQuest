@@ -163,7 +163,9 @@ func _on_next() -> void:
 
 func _end() -> void:
 	if _boss:
-		if _boss_hp <= 0:
+		# a boss with nothing to ask has no health to take away: that counts as a win
+		won = _boss_hp <= 0
+		if won:
 			result_note = "Boss defeated!"
 		elif _hearts <= 0:
 			result_note = "Out of hearts. Review the slides below and try again."

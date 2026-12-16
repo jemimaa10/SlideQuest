@@ -53,7 +53,20 @@ class ProcessDeck implements ShouldQueue
             $deck->update(['status' => Deck::FAILED, 'error' => $e->getMessage()]);
         } catch (Throwable $e) {
             Log::error('Deck processing failed', ['deck' => $deck->id, 'exception' => $e]);
-            $deck->update(['status' => Deck::FAILED, 'error' => 'Something went wrong while reading this deck. Details are in storage/logs/laravel.log.']);
+            $deck->update(['status' => Deck::FAILED, 'error' => __('app.decks.failed_generic')]);
         }
+    }
+
+    /**
+     * The queue gave up on the job: it ran past $timeout, the worker was stopped
+     * mid-job, or it ran out of memory. handle()'s own catch never ran, so the
+     * deck would stay "processing" for good without this.
+     */
+    public function failed(?Throwable $e): void
+    {
+        Log::error('Deck job failed', ['deck' => $this->deckId, 'exception' => $e]);
+        Deck::whereKey($this->deckId)
+            ->whereIn('status', [Deck::QUEUED, Deck::PROCESSING])
+            ->update(['status' => Deck::FAILED, 'error' => __('app.decks.failed_interrupted')]);
     }
 }
