@@ -339,6 +339,9 @@ def face(c, x0, x1, oy=LIFT, seed=0):
     if THEME.get("wall") == "panel":
         panel_face(c, x0, x1, oy, seed)
         return
+    if THEME.get("wall") == "library":
+        library_face(c, x0, x1, oy, seed)
+        return
     rnd = random.Random(seed)
     c.rect(x0, oy, x1, oy + 31, FACE)
     c.hline(x0, x1, oy, dim(FACE, .38))
@@ -650,8 +653,9 @@ def deco_lamp(c, mx):
     c.rect(mx + 20, 28, mx + 26, 29, "#3a3a3a")
     c.vline(mx + 23, 14, 27, "#c8773a")
     c.vline(mx + 24, 14, 27, dim("#c8773a", .2))
-    c.rect(mx + 18, 10, mx + 26, 14, "#d0803f")
-    c.hline(mx + 18, mx + 26, 10, lit("#d0803f", .3))
+    shade_c = THEME.get("lamp_shade", "#d0803f")
+    c.rect(mx + 18, 10, mx + 26, 14, shade_c)
+    c.hline(mx + 18, mx + 26, 10, lit(shade_c, .3))
     c.rect(mx + 19, 15, mx + 25, 15, "#fff1b8")
 
 
@@ -1079,6 +1083,12 @@ FLOORS.update({
     "gallery": (floor_terrazzo, "#d9d2c6"),
     "corridor": (floor_squares, "#d8cfc0"),
     "terrace": (floor_deck, "#a87a52"),
+    # the central library: dark parquet, old boards, green and red carpets, worn stone
+    "readinghall": (floor_parquet, "#a8743f"),
+    "stacks": (floor_plank, "#6e4329"),
+    "greencarpet": (floor_carpet, "#3f6650"),
+    "redcarpet": (floor_carpet, "#7c3a3a"),
+    "libstone": (floor_marble, "#cdbf9f"),
 })
 
 
@@ -1422,6 +1432,16 @@ LAB_THEME = {
     "counter": ("#f3f7f8", "#9fb0b8"), "sofa": "#cdd7db", "chair": "#e6edf0",
     "armchair": "#4fb3b8", "locker": "#dde5e9", "dual": True,
 }
+# The central library: dark wood panelling under green wallpaper, mahogany furniture,
+# green leather chairs, burgundy sofas and green banker's lamps.
+LIBRARY_THEME = {
+    "cap": "#3d2b21", "cap_line": "#140b07", "face": "#2f5a45", "base": "#4a2b1a",
+    "wall": "library", "window": "sky",
+    "wood": "#8f5733", "wood_front": "#66391f", "wood_dark": "#3a2012",
+    "shelf": "#5a341c", "pot": "#b08a42", "table": ("#9a6238", "#683c22"),
+    "counter": ("#9a6238", "#5a341c"), "sofa": "#7a2e34", "chair": "#2f6b4a",
+    "armchair": "#7a2e34", "locker": "#6a4a30", "dual": False, "lamp_shade": "#2f7a4f",
+}
 THEME = dict(CAMPUS_THEME)
 
 
@@ -1432,6 +1452,40 @@ def apply_theme(theme):
     THEME.update(theme)
     CAP, CAP_LINE, FACE, BASE_WOOD = theme["cap"], theme["cap_line"], theme["face"], theme["base"]
     WOOD, WOOD_FRONT, WOOD_DARK = theme["wood"], theme["wood_front"], theme["wood_dark"]
+
+
+def library_face(c, x0, x1, oy, seed):
+    """Library wall: green wallpaper with small gold motifs, a brass picture rail,
+    and dark wood panelling below."""
+    rnd = random.Random(seed)
+    paper = FACE
+    c.rect(x0, oy, x1, oy + 31, paper)
+    c.hline(x0, x1, oy, dim(paper, .45))
+    c.hline(x0, x1, oy + 1, dim(paper, .25))
+    for x in range(x0, x1 + 1):
+        for y in range(oy + 4, oy + 14):
+            if (x + 2 * (y // 5)) % 8 == 0 and y % 5 == 1:
+                c.px(x, y, "#b89a52")
+            elif (x + 2 * (y // 5)) % 8 == 4 and y % 5 == 3:
+                c.px(x, y, lit(paper, .12))
+    # brass picture rail
+    c.hline(x0, x1, oy + 15, "#d9b45a")
+    c.hline(x0, x1, oy + 16, dim("#d9b45a", .35))
+    # wood panelling with raised panels
+    wood = lit(BASE_WOOD, .25)
+    c.rect(x0, oy + 17, x1, oy + 28, wood)
+    c.hline(x0, x1, oy + 17, lit(wood, .35))
+    for x in range(x0, x1 + 1):
+        if x % 16 in (2, 13):
+            c.vline(x, oy + 19, oy + 26, dim(wood, .3) if x % 16 == 13 else lit(wood, .3))
+    for x in range(x0, x1 + 1):
+        if 2 <= x % 16 <= 13:
+            c.px(x, oy + 19, lit(wood, .3))
+            c.px(x, oy + 26, dim(wood, .3))
+    for _ in range((x1 - x0 + 1) // 5):
+        c.px(rnd.randrange(x0, x1 + 1), rnd.randrange(oy + 20, oy + 26), dim(wood, .08))
+    c.rect(x0, oy + 29, x1, oy + 30, BASE_WOOD)
+    c.hline(x0, x1, oy + 31, dim(BASE_WOOD, .5))
 
 
 def panel_face(c, x0, x1, oy, seed):
@@ -2000,7 +2054,7 @@ def build_tiles():
         tiles["shade_%d" % m] = shade(m)
 
     objects = {}
-    for theme, prefix in ((CAMPUS_THEME, ""), (LAB_THEME, "lab/")):
+    for theme, prefix in ((CAMPUS_THEME, ""), (LAB_THEME, "lab/"), (LIBRARY_THEME, "library/")):
         apply_theme(theme)
         objects.update({prefix + name: tile for name, tile in themed_objects().items()})
     apply_theme(CAMPUS_THEME)

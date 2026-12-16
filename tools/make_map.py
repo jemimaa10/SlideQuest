@@ -781,11 +781,12 @@ def science_lab():
 
 def library_ground():
     f = Level("Ground floor", "1F")
-    f.room("Book Stacks", "library", rect(1, 2, 9, 24), mode="term_match", label=(5, 12))
-    f.room("Reading Hall", "atrium", octagon(11, 3, 21, 15, 3))
-    f.room("Media Lab", "lab", cut(rect(33, 2, 9, 11), ("ne",), 3), mode="mcq")
+    f.room("Book Stacks", "stacks", rect(1, 2, 9, 24), mode="term_match", label=(5, 12))
+    # a long rectangular hall (not the campus's octagonal atrium)
+    f.room("Reading Hall", "readinghall", cut(rect(11, 3, 21, 15), ("nw", "ne", "sw", "se"), 1))
+    f.room("Media Lab", "greencarpet", cut(rect(33, 2, 9, 11), ("ne",), 3), mode="mcq")
     f.room("Cafe", "cafe", cut(rect(33, 14, 9, 12), ("se",), 3))
-    f.room("Entrance Hall", "lobby", cut(rect(14, 19, 18, 8), ("sw", "se"), 2), windows=False)
+    f.room("Entrance Hall", "libstone", cut(rect(14, 19, 18, 8), ("sw", "se"), 2), windows=False)
     f.door(10, 10, 1, 2)   # stacks - reading hall
     f.door(32, 9, 1, 2)    # reading hall - media lab
     f.door(36, 13, 2)      # media lab - cafe
@@ -863,12 +864,12 @@ def library_ground():
 
 def library_mezzanine():
     f = Level("Mezzanine", "2F")
-    f.room("Mezzanine", "gallery", octagon(11, 3, 21, 15, 3))
-    for x, y in octagon(16, 7, 11, 6, 2):
+    f.room("Mezzanine", "stacks", cut(rect(11, 3, 21, 15), ("nw", "ne", "sw", "se"), 1))
+    for x, y in cut(rect(15, 7, 13, 5), ("nw", "ne", "sw", "se"), 1):
         f.grid[y][x] = ":"
-    f.room("Study Rooms", "study", rect(1, 2, 9, 11), mode="order_up")
+    f.room("Study Rooms", "greencarpet", rect(1, 2, 9, 11), mode="order_up")
     f.room("Digital Archive", "server", rect(1, 14, 9, 12), mode="sort")
-    f.room("Rare Books Room", "exam", cut(rect(14, 19, 18, 8), ("sw", "se"), 2), mode="boss", windows=False)
+    f.room("Rare Books Room", "redcarpet", cut(rect(14, 19, 18, 8), ("sw", "se"), 2), mode="boss", windows=False)
     f.room("Roof Terrace", "terrace", cut(rect(33, 2, 9, 24), ("ne", "se"), 3))
     f.door(10, 9, 1, 2)    # study rooms - mezzanine
     f.door(4, 13, 2)       # study rooms - archive
@@ -937,9 +938,12 @@ def library_mezzanine():
 def library():
     return {
         "file": "library.json", "name": "Central Library", "size": (43, 28),
+        "theme": "library",
+        # warm and a little dim, like reading lamps
+        "lighting": {"ambient": "#86786a", "lamp": "#ffd18f", "lamp_energy": 0.5, "windows": "sun"},
         "levels": lambda: [library_ground(), library_mezzanine()],
         "escalators": [
-            {"level": 0, "at": [14, 7], "to": [1, 27, 8]},
+            {"level": 0, "at": [14, 7], "to": [1, 28, 12]},
             {"level": 1, "at": [28, 7], "to": [0, 17, 10]},
         ],
         "rugs": [
