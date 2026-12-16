@@ -12,7 +12,7 @@ From [kenney.nl](https://kenney.nl/assets), by Kenney Vleugels. License: CC0 1.0
 | correct.ogg | Interface Sounds | confirmation_001.ogg |
 | wrong.ogg | Interface Sounds | error_008.ogg |
 | hit.ogg | Impact Sounds | impactPunch_medium_000.ogg |
-| hurt.ogg | Impact Sounds | impactSoft_heavy_000.ogg |
+| hurt.ogg | Impact Sounds | impactGeneric_light_000.ogg |
 | step.ogg | Impact Sounds | footstep_concrete_000.ogg |
 | door.ogg | RPG Audio | doorOpen_1.ogg |
 | win.ogg | Music Jingles | Pizzicato jingles/jingles_PIZZI03.ogg |
