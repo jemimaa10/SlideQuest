@@ -42,12 +42,16 @@ func _input(event: InputEvent) -> void:
 			return
 		queue_redraw()
 		get_viewport().set_input_as_handled()
-	elif event is InputEventMouseButton and event.pressed:
+	elif event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
 		for i in _tabs.size():
 			if (_tabs[i] as Rect2).has_point(event.position):
 				shown_level = i
 				queue_redraw()
 				get_viewport().set_input_as_handled()
+				return
+		# a tap anywhere else closes the map: on a phone there is no M or Esc key
+		get_viewport().set_input_as_handled()
+		main._toggle_map()
 
 
 func _draw() -> void:
@@ -56,7 +60,7 @@ func _draw() -> void:
 		return
 	var font := get_theme_default_font()
 	_text(font, Vector2(size.x / 2.0, 20), tr("Campus map  -  %s") % tr(str(main.map.get("name", ""))), 15, TEXT)
-	_text(font, Vector2(size.x / 2.0, 34), tr("M or Esc to close  ·  left / right: other floors"), 10, DIM)
+	_text(font, Vector2(size.x / 2.0, 34), tr("Tap, M or Esc to close  ·  left / right: other floors"), 10, DIM)
 
 	# floor tabs, with how many computers still wait on each
 	var waiting := {}

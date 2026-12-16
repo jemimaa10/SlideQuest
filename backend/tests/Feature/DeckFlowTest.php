@@ -108,6 +108,60 @@ class DeckFlowTest extends TestCase
         $this->assertSame(Deck::PROCESSING, $deck->fresh()->status);
     }
 
+    public function test_a_job_the_queue_gave_up_on_marks_the_deck_failed(): void
+    {
+        $deck = $this->upload();
+        $deck->update(['status' => Deck::PROCESSING]);
+
+        (new \App\Jobs\ProcessDeck($deck->id))->failed(new \RuntimeException('timed out'));
+
+        $deck->refresh();
+        $this->assertSame(Deck::FAILED, $deck->status);
+        $this->assertSame(__('app.decks.failed_interrupted'), $deck->error);
+    }
+
+    public function test_a_stuck_deck_can_be_tried_again_or_deleted(): void
+    {
+        $deck = $this->upload();
+        $deck->update(['status' => Deck::PROCESSING]);
+
+        // still within a job's time: keep waiting
+        $this->get("/decks/{$deck->id}")->assertOk()->assertSee(__('app.decks.working'))->assertDontSee(__('app.decks.stuck'));
+        $this->post("/decks/{$deck->id}/retry")->assertStatus(409);
+
+        $this->travel(Deck::STUCK_MINUTES + 1)->minutes();
+        $this->get("/decks/{$deck->id}")->assertOk()
+            ->assertSee(__('app.decks.stuck'))
+            ->assertDontSee('http-equiv="refresh"', false);
+        $this->post("/decks/{$deck->id}/retry")->assertRedirect("/decks/{$deck->id}");
+        $this->assertNotSame(Deck::PROCESSING, $deck->fresh()->status);
+    }
+
+    public function test_a_deck_waiting_for_a_busy_ai_is_not_stuck(): void
+    {
+        $deck = $this->upload();
+        // the longest wait for the AI: 15 minutes, more than STUCK_MINUTES
+        $deck->update(['status' => Deck::QUEUED, 'retry_at' => now()->addSeconds(max(\App\Jobs\ProcessDeck::BUSY_DELAYS))]);
+
+        $this->travel(Deck::STUCK_MINUTES + 1)->minutes();
+        $this->get("/decks/{$deck->id}")->assertOk()->assertSee(__('app.decks.ai_busy'))->assertDontSee(__('app.decks.stuck'));
+        $this->post("/decks/{$deck->id}/retry")->assertStatus(409);
+
+        // the retry was due long ago and nothing happened: the worker is gone
+        $this->travel(Deck::STUCK_MINUTES + 15)->minutes();
+        $this->get("/decks/{$deck->id}")->assertOk()->assertSee(__('app.decks.stuck'));
+        $this->post("/decks/{$deck->id}/retry")->assertRedirect("/decks/{$deck->id}");
+        $this->assertNull($deck->fresh()->retry_at);
+    }
+
+    public function test_the_queue_worker_tip_is_shown_only_when_running_locally(): void
+    {
+        $deck = $this->upload();
+        $deck->update(['status' => Deck::PROCESSING]);
+
+        $this->get("/decks/{$deck->id}")->assertSee(__('app.decks.working_wait'))->assertDontSee('queue:work');
+    }
+
     public function test_a_broken_pptx_fails_with_a_message(): void
     {
         $file = UploadedFile::fake()->createWithContent('broken.pptx', 'not a zip');

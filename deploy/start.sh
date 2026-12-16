@@ -36,8 +36,16 @@ php artisan config:cache
 php artisan route:cache
 php artisan view:cache
 
-# the worker that turns uploaded slides into questions
-php artisan queue:work --sleep=2 --tries=1 --timeout=600 &
+# the worker that turns uploaded slides into questions. Laravel's worker exits on
+# purpose (a job past its timeout, too much memory, --max-time) and expects to be
+# started again; without this loop every later upload would wait forever.
+(
+    while true; do
+        php artisan queue:work --sleep=2 --tries=1 --timeout=600 --memory=200 --max-time=3600
+        echo "queue worker stopped (exit $?), starting it again" >&2
+        sleep 2
+    done
+) &
 # the clock for scheduled work: the nightly database backup
 php artisan schedule:work &
 

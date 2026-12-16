@@ -21,7 +21,7 @@ const PACK_PATH := "res://data/sample_pack.json"
 ## address, or `-- --play=TOKEN` on desktop. Without one the sample pack is played.
 const DEFAULT_API_URL := "http://127.0.0.1:8000"
 const CONFIG_PATH := "res://data/config.json"
-const HTTP_TIMEOUT := 5.0
+const HTTP_TIMEOUT := 15.0
 ## Maps live in data/maps/<id>.json. Which one is played: `?map=<id>` in the page
 ## address (the website adds it), or `-- --map=<id>` on desktop.
 const MAPS_DIR := "res://data/maps/"
@@ -181,6 +181,8 @@ var markers := {}
 var pack := {}
 var sample_pack := {}
 var api_url := DEFAULT_API_URL
+## True after saving the result failed for want of an answer: the end screen's button tries again.
+var _save_failed := false
 ## The website's play token; "" when playing the sample pack offline.
 var play_token := ""
 ## Where the website shows this game's result, once it is saved.
@@ -246,6 +248,7 @@ func _ready() -> void:
 	window.touch = touch
 	add_child(window)
 	window.finished.connect(_on_station_finished)
+	window.closed.connect(_on_station_closed)
 	_update_room()
 	_update_progress()
 	_build_title_screen()
@@ -1030,6 +1033,11 @@ func _open_station(cell: Vector2i) -> void:
 
 func _on_station_finished(correct: int, total: int) -> void:
 	var station: Dictionary = stations[active_station]
+	if station.boss and not window.last_won:
+		# the boss is still standing: no pass yet. The terminal stays open for a
+		# rematch, which asks what has not come up yet first.
+		show_toast(tr("The boss wins this time. Review the slides, then try again."), 5.0)
+		return
 	if not station.done:
 		station.done = true
 		total_correct += correct
@@ -1114,6 +1122,11 @@ func _restore_progress(saved: Dictionary) -> void:
 		_open_boss_door()
 	else:
 		show_toast(tr("Welcome back! %d computers left. Your radar shows where.") % computers_left(), 4.5)
+
+
+## The player left a computer before finishing: it stays to do.
+func _on_station_closed() -> void:
+	show_toast(tr("Come back to this computer when you are ready."), 3.0)
 
 
 ## Name of the room the boss waits in ("Exam Hall", "Reactor Core").
@@ -1440,9 +1453,14 @@ func _build_title_screen() -> void:
 
 ## Load the deck of the game started on the website.
 func _load_play_pack(deck_label: Label, server_label: Label, start: Button) -> void:
-	var data = await _get_json("%s/api/plays/%s" % [api_url, play_token.uri_encode()])
+	var url := "%s/api/plays/%s" % [api_url, play_token.uri_encode()]
+	var reply := await _request(url, HTTPClient.METHOD_GET)
+	if reply.code == 0 or reply.code >= 500:
+		# a dropped connection or a busy server: one more try before giving up
+		reply = await _request(url, HTTPClient.METHOD_GET)
 	if not is_instance_valid(start):
 		return
+	var data = reply.data if reply.code == 200 else null
 	if data is Dictionary and not data.get("items", []).is_empty():
 		pack = data
 		deck_label.text = tr("Slides: %s") % pack.get("deck", "")
@@ -1454,6 +1472,9 @@ func _load_play_pack(deck_label: Label, server_label: Label, start: Button) -> v
 			server_label.text = tr("Welcome back, %s! %d of %d computers are done already.") \
 				% [data.get("player", ""), (saved_progress.done as Array).size(), _computers_total()]
 			start.text = "Continue"
+	elif reply.code == 410:
+		play_token = ""
+		server_label.text = "This game is already finished or too old, so the sample slides are used. Start a new game from the deck."
 	else:
 		play_token = ""
 		server_label.text = "This game could not be loaded (it may be finished already), so the sample slides are used."
@@ -1491,20 +1512,24 @@ func _post_json(url: String, body: Dictionary) -> Variant:
 
 
 func _request_json(url: String, method: HTTPClient.Method, body := "") -> Variant:
+	var reply := await _request(url, method, body)
+	return reply.data if reply.code == 200 else null
+
+
+## {"code": HTTP status, or 0 when there was no answer at all; "data": parsed JSON or null}.
+func _request(url: String, method: HTTPClient.Method, body := "") -> Dictionary:
 	var http := HTTPRequest.new()
 	http.timeout = HTTP_TIMEOUT
 	add_child(http)
 	var headers := PackedStringArray(["Accept: application/json", "Content-Type: application/json"])
 	if http.request(url, headers, method, body) != OK:
 		http.queue_free()
-		return null
+		return {"code": 0, "data": null}
 	var response: Array = await http.request_completed
 	http.queue_free()
-	var result: int = response[0]
-	var code: int = response[1]
-	if result != HTTPRequest.RESULT_SUCCESS or code != 200:
-		return null
-	return JSON.parse_string((response[3] as PackedByteArray).get_string_from_utf8())
+	if response[0] != HTTPRequest.RESULT_SUCCESS:
+		return {"code": 0, "data": null}
+	return {"code": int(response[1]), "data": JSON.parse_string((response[3] as PackedByteArray).get_string_from_utf8())}
 
 
 func _load_api_url() -> String:
@@ -1559,14 +1584,16 @@ func _load_play_token() -> String:
 
 ## Send the result to the website, which puts the deck in the player's history.
 func _report_result(status_label: Label, button: Button) -> void:
-	var reply = await _post_json("%s/api/plays/%s/finish" % [api_url, play_token.uri_encode()], {
+	_save_failed = false
+	var response := await _request("%s/api/plays/%s/finish" % [api_url, play_token.uri_encode()], HTTPClient.METHOD_POST, JSON.stringify({
 		"correct": total_correct,
 		"total": total_questions,
 		"results": station_results,
-	})
+	}))
 	if not is_instance_valid(status_label):
 		return
-	if reply is Dictionary and reply.has("history_url"):
+	var reply = response.data
+	if response.code == 200 and reply is Dictionary and reply.has("history_url"):
 		history_url = str(reply.history_url)
 		status_label.text = "Saved to your history."
 		button.text = "See my result"
@@ -1575,8 +1602,21 @@ func _report_result(status_label: Label, button: Button) -> void:
 			# tell the website page around the game (resources/views/plays/show.blade.php)
 			JavaScriptBridge.eval("window.parent.postMessage({type: 'slidequest:finished', history_url: %s}, window.location.origin)"
 				% JSON.stringify(history_url), true)
-	else:
+	elif response.code == 409:
+		# an earlier try reached the website after all
+		status_label.text = "This result is already in your history."
+		button.text = "Play again"
+		button.disabled = false
+		play_token = ""
+	elif response.code == 0 or response.code >= 500:
+		# no answer, or the server had a problem: keep the result and let the player try again
 		status_label.text = "Could not save the result to the website. Check the connection."
+		button.text = "Try again"
+		button.disabled = false
+		_save_failed = true
+	else:
+		# the website refused it (too old, finished too fast): trying again won't help
+		status_label.text = "The website did not accept this result."
 		button.text = "Play again"
 		button.disabled = false
 		play_token = ""
@@ -1607,7 +1647,11 @@ func _show_end_screen() -> void:
 	again.custom_minimum_size = Vector2(160, 34)
 	again.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	again.pressed.connect(func():
-		if history_url != "" and OS.has_feature("web"):
+		if _save_failed:
+			save_label.text = "Saving your result..."
+			again.disabled = true
+			_report_result(save_label, again)
+		elif history_url != "" and OS.has_feature("web"):
 			JavaScriptBridge.eval("window.top.location.href = %s" % JSON.stringify(history_url), true)
 		elif history_url != "":
 			OS.shell_open(history_url)

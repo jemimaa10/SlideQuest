@@ -4,6 +4,8 @@ extends CanvasLayer
 ## a "see slide N" list of what was missed.
 
 signal finished(correct: int, total: int)
+## The player left the computer before finishing it (the × button or Esc).
+signal closed
 
 const PackBuilder := preload("res://scripts/pack_builder.gd")
 const MODES := {
@@ -18,6 +20,8 @@ const STAR_EMPTY := preload("res://assets/ui/star_empty.png")
 const COLOR_ACCENT := Color("#5fa8d3")
 const COLOR_DIM := Color("#9aa7b4")
 const MAX_MISSES_SHOWN := 4
+## Room kept free above and below the window, so it never runs off the screen.
+const SCREEN_MARGIN := 16.0
 
 ## Set by main: the shared sound player (scripts/sfx.gd).
 var sfx: Node
@@ -31,6 +35,13 @@ var _panel: PanelContainer
 var _title: Label
 var _hint: Label
 var _content: VBoxContainer
+var _box: VBoxContainer
+var _scroll: ScrollContainer
+var _close: Button
+## For tools/selftest.gd: a screen height to fit to instead of the real one (0 = real).
+var screen_height_override := 0.0
+## False when the last round was lost (a boss still standing); main.gd reads it.
+var last_won := true
 ## What the last game got wrong, [{"text", "slide"}], for main.gd to send with the result.
 var last_misses: Array = []
 var _correct := 0
@@ -65,9 +76,26 @@ func open(title: String, mode: String, data: Dictionary) -> void:
 	mode_node.done.connect(_on_mode_done)
 	_content.add_child(mode_node)
 	visible = true
+	_close.visible = true
 	mode_node.start(data)
 	_hint.text = mode_node.instructions()
 	_hint.visible = _hint.text != ""
+	_scroll.scroll_vertical = 0
+	_fit_to_screen.call_deferred()
+
+
+## Esc leaves a computer before its round is over; the computer stays to do.
+func _input(event: InputEvent) -> void:
+	if visible and not showing_result and event.is_action_pressed("ui_cancel"):
+		get_viewport().set_input_as_handled()
+		_leave()
+
+
+func _leave() -> void:
+	visible = false
+	_clear_content()
+	mode_node = null
+	closed.emit()
 
 
 func play_sfx(sound: String) -> void:
@@ -106,16 +134,50 @@ func _build() -> void:
 	_panel.add_theme_stylebox_override("panel", style)
 	center.add_child(_panel)
 
-	var box := VBoxContainer.new()
-	box.add_theme_constant_override("separation", 6)
-	_panel.add_child(box)
+	_box = VBoxContainer.new()
+	_box.add_theme_constant_override("separation", 6)
+	_panel.add_child(_box)
 
+	var header := HBoxContainer.new()
+	_box.add_child(header)
 	_title = _label(15, COLOR_ACCENT)
-	box.add_child(_title)
+	_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	header.add_child(_title)
+	# a way out for a computer opened by mistake (taps open computers too)
+	_close = Button.new()
+	_close.text = "×"
+	_close.tooltip_text = "Leave (Esc)"
+	_close.flat = true
+	_close.focus_mode = Control.FOCUS_NONE
+	_close.add_theme_font_size_override("font_size", 16)
+	_close.pressed.connect(_leave)
+	header.add_child(_close)
 	_hint = _label(11, COLOR_DIM)
-	box.add_child(_hint)
+	_box.add_child(_hint)
+
+	# long questions from real slides can make a round taller than the screen:
+	# it scrolls, and the focused button scrolls into view
+	_scroll = ScrollContainer.new()
+	_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	_scroll.follow_focus = true
+	_box.add_child(_scroll)
 	_content = VBoxContainer.new()
-	box.add_child(_content)
+	_content.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_content.minimum_size_changed.connect(_fit_to_screen)
+	_scroll.add_child(_content)
+	get_viewport().size_changed.connect(_fit_to_screen)
+
+
+## The scroll area is as tall as its content, but no taller than the screen allows.
+func _fit_to_screen() -> void:
+	if _scroll == null or not is_inside_tree():
+		return
+	var header_height := _box.get_combined_minimum_size().y - _scroll.custom_minimum_size.y
+	var style := _panel.get_theme_stylebox("panel")
+	var chrome := style.get_minimum_size().y if style else 0.0
+	var screen := screen_height_override if screen_height_override > 0.0 else get_viewport().get_visible_rect().size.y
+	var room := screen - 2.0 * SCREEN_MARGIN - chrome - header_height
+	_scroll.custom_minimum_size.y = clampf(_content.get_combined_minimum_size().y, 0.0, maxf(room, 80.0))
 
 
 func _label(size: int, color: Color) -> Label:
@@ -136,6 +198,7 @@ func _on_mode_done(correct: int, total: int, misses: Array) -> void:
 	_correct = correct
 	_total = total
 	last_misses = misses.duplicate()
+	last_won = mode_node.won
 	# the mode emitted this signal, so free it after the signal returns
 	_show_result.call_deferred(misses, mode_node.result_note)
 
@@ -145,6 +208,8 @@ func _show_result(misses: Array, note: String) -> void:
 	mode_node = null
 	showing_result = true
 	_hint.visible = false
+	_close.visible = false
+	_scroll.scroll_vertical = 0
 
 	var stars := HBoxContainer.new()
 	stars.alignment = BoxContainer.ALIGNMENT_CENTER

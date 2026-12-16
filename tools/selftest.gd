@@ -33,6 +33,10 @@ func _run() -> void:
 	var cells: Array = main.stations.keys().filter(func(c): return not main.stations[c].boss)
 	cells.append_array(main.stations.keys().filter(func(c): return main.stations[c].boss))
 
+	_test_map_closes_with_a_tap(main)
+	_test_leaving_a_computer(main, cells[0])
+	await _test_long_text_fits(main)
+
 	for i in cells.size():
 		var cell: Vector2i = cells[i]
 		var station: Dictionary = main.stations[cell]
@@ -41,6 +45,8 @@ func _run() -> void:
 				_fail("Exam Hall still locked after every computer was done")
 			elif not _reachable(main, cell):
 				_fail("boss terminal cannot be reached with the door open")
+		if station.boss:
+			await _test_losing_to_the_boss(main, cell)
 		main._open_station(cell)
 		var window = main.window
 		var mode_name: String = window.current_mode
@@ -140,3 +146,66 @@ func _test_sort_rounds() -> void:
 		for key in data.get("keys", []):
 			used[key] = true
 	print("sort rounds: one category each")
+
+
+## On a phone there is no M or Esc key: a tap outside the floor tabs closes the map.
+func _test_map_closes_with_a_tap(main: Node) -> void:
+	main._toggle_map()
+	var tap := InputEventMouseButton.new()
+	tap.button_index = MOUSE_BUTTON_LEFT
+	tap.pressed = true
+	tap.position = main.map_view.size / 2.0
+	main.map_view._input(tap)
+	if main.map_layer.visible:
+		_fail("a tap did not close the map")
+		main._toggle_map()
+
+
+## Leaving a computer before finishing keeps it to do.
+func _test_leaving_a_computer(main: Node, cell: Vector2i) -> void:
+	main._open_station(cell)
+	main.window._leave()
+	if main.window.visible or main.stations[cell].done:
+		_fail("leaving a computer finished it or left the window open")
+	print("map closes with a tap; a computer can be left")
+
+
+## A lost boss fight is no pass: the terminal stays open and no end screen shows.
+func _test_losing_to_the_boss(main: Node, cell: Vector2i) -> void:
+	main._open_station(cell)
+	var window = main.window
+	window.mode_node._hearts = 0
+	window.mode_node._end()
+	var waited := 0.0
+	while not window.showing_result and waited < RESULT_TIMEOUT:
+		await create_timer(0.1).timeout
+		waited += 0.1
+	window._on_continue()
+	await process_frame
+	if main.stations[cell].done or main.end_layer != null:
+		_fail("losing to the boss still counted as a pass")
+	else:
+		print("a lost boss fight leaves the terminal open")
+
+
+## The longest content the website lets through (8 steps of 120 characters)
+## still fits on the screen: the window scrolls instead of growing past it.
+func _test_long_text_fits(main: Node) -> void:
+	var step := "This step is written out at the full length the website allows for one step, so it wraps onto more than one line here."
+	var steps := []
+	for i in 8:
+		steps.append("%d. %s" % [i + 1, step.left(115)])
+	var window = main.window
+	# the game's own height (project.godot), whatever size the headless window has
+	var screen := 360.0
+	window.screen_height_override = screen
+	window.open("Long text", "order_up", {"sequences": [{"title": step, "steps": steps, "slide": 1}]})
+	for i in 3:
+		await process_frame
+	if window._panel.get_combined_minimum_size().y > screen:
+		_fail("a long round is %d px tall on a %d px screen" % [window._panel.get_combined_minimum_size().y, screen])
+	else:
+		print("long text fits: %d of %d px (content %d px, scrolls in %d px)" % [window._panel.get_combined_minimum_size().y, screen,
+			window._content.get_combined_minimum_size().y, window._scroll.custom_minimum_size.y])
+	window._leave()
+	window.screen_height_override = 0.0

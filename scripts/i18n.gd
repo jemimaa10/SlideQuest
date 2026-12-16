@@ -33,6 +33,11 @@ const ID := {
 	"%d of %d right across the whole building": "%d dari %d benar di seluruh gedung",
 	"Saving your result...": "Menyimpan hasilmu...",
 	"Saved to your history.": "Tersimpan di riwayat.",
+	"This result is already in your history.": "Hasil ini sudah ada di riwayat kamu.",
+	"The website did not accept this result.": "Website tidak menerima hasil ini.",
+	"Try again": "Coba lagi",
+	"This game is already finished or too old, so the sample slides are used. Start a new game from the deck.":
+		"Game ini sudah selesai atau terlalu lama, jadi slide contoh yang dipakai. Mulai game baru dari materinya.",
 	"See my result": "Lihat hasilku",
 	"Play again": "Main lagi",
 	"Could not save the result to the website. Check the connection.":
@@ -61,6 +66,9 @@ const ID := {
 	"Next": "Berikutnya",
 	"Finish": "Selesai",
 	"Boss defeated!": "Boss dikalahkan!",
+	"The boss wins this time. Review the slides, then try again.": "Kali ini boss menang. Pelajari slidenya, lalu coba lagi.",
+	"Come back to this computer when you are ready.": "Kembali ke komputer ini kalau sudah siap.",
+	"Leave (Esc)": "Keluar (Esc)",
 	"Out of hearts. Review the slides below and try again.": "Nyawa habis. Pelajari slide di bawah lalu coba lagi.",
 	"The boss is still standing. Review the slides below.": "Boss masih berdiri. Pelajari slide di bawah.",
 	"Tap a term, then its definition. Wrong pairs cost %d seconds.":
@@ -84,7 +92,7 @@ const ID := {
 	"Which term fits this definition?": "Istilah mana yang cocok dengan definisi ini?",
 	# map and radar
 	"Campus map  -  %s": "Peta  -  %s",
-	"M or Esc to close  ·  left / right: other floors": "M atau Esc untuk menutup  ·  kiri / kanan: lantai lain",
+	"Tap, M or Esc to close  ·  left / right: other floors": "Ketuk, M atau Esc untuk menutup  ·  kiri / kanan: lantai lain",
 	"Computer to use": "Komputer belum dikerjakan",
 	"Done": "Selesai",
 	"Boss room": "Ruang boss",
