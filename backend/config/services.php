@@ -30,11 +30,14 @@ return [
 
     // Log in with Google (Laravel Socialite). Make the keys at
     // https://console.cloud.google.com/apis/credentials (OAuth client ID, Web application),
-    // with this redirect URI: <APP_URL>/auth/google/callback
+    // with this redirect URI: <site address>/auth/google/callback
+    // The redirect is worked out from the address the site is opened at
+    // (GoogleController), so it does not depend on APP_URL; set GOOGLE_REDIRECT_URI
+    // only to force another one.
     'google' => [
         'client_id' => env('GOOGLE_CLIENT_ID'),
         'client_secret' => env('GOOGLE_CLIENT_SECRET'),
-        'redirect' => env('GOOGLE_REDIRECT_URI', '/auth/google/callback'),
+        'redirect' => env('GOOGLE_REDIRECT_URI'),
     ],
 
     'slack' => [

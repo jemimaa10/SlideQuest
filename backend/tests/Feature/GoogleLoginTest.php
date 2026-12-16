@@ -25,7 +25,8 @@ class GoogleLoginTest extends TestCase
         $google = (new GoogleUser)->map([
             'id' => $id, 'email' => $email, 'name' => $name, 'avatar' => 'https://lh3.example/photo.jpg',
         ]);
-        $driver = Mockery::mock();
+        $driver = Mockery::mock(\Laravel\Socialite\Two\GoogleProvider::class);
+        $driver->shouldReceive('redirectUrl')->andReturnSelf();
         $driver->shouldReceive('user')->andReturn($google);
         Socialite::shouldReceive('driver')->with('google')->andReturn($driver);
     }
@@ -37,6 +38,17 @@ class GoogleLoginTest extends TestCase
         config(['services.google.client_id' => null]);
         $this->get('/login')->assertDontSee('Continue with Google');
         $this->get('/auth/google')->assertNotFound();
+    }
+
+    public function test_google_is_sent_back_to_this_sites_own_callback(): void
+    {
+        config(['app.url' => 'slidequest.up.railway.app']); // a host without https:// must not break it
+
+        $response = $this->get('/auth/google');
+
+        $response->assertRedirect();
+        $this->assertStringStartsWith('https://accounts.google.com/', $response->headers->get('Location'));
+        $this->assertStringContainsString('redirect_uri='.urlencode(route('google.callback')), $response->headers->get('Location'));
     }
 
     public function test_a_new_google_user_gets_an_account_and_a_profile(): void

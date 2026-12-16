@@ -31,7 +31,15 @@ class GoogleController extends Controller
     {
         abort_unless(self::enabled(), 404);
 
-        return Socialite::driver('google')->redirect();
+        return $this->google()->redirect();
+    }
+
+    /** The Google driver, coming back to this site's own callback address. */
+    private function google(): \Laravel\Socialite\Contracts\Provider
+    {
+        $driver = Socialite::driver('google');
+
+        return $driver->redirectUrl(config('services.google.redirect') ?: route('google.callback'));
     }
 
     /** Google sends the user back here. */
@@ -43,7 +51,7 @@ class GoogleController extends Controller
             return redirect()->route('login')->withErrors(['login' => __('app.auth.google_cancelled')]);
         }
         try {
-            $google = Socialite::driver('google')->user();
+            $google = $this->google()->user();
         } catch (Throwable $e) {
             report($e);
 
